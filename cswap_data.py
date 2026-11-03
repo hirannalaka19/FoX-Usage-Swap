@@ -1,0 +1,372 @@
+"""Read cswap accounts and usage via `cswap list --json` and normalize them.
+
+Everything here is UI-free so it can be unit tested. Parsed records are frozen
+dataclasses; nothing is mutated after construction.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+CSWAP_TIMEOUT_S = 45
+CREATE_NO_WINDOW = 0x08000000
+_SAFE_ARG = re.compile(r"^[A-Za-z0-9._@+-]+$")
+
+STATUS_TEXT = {
+    "ok": "",
+    "relogin_required": "Re-login needed",
+    "token_expired": "Token expired",
+    "rate_limited": "Rate limited",
+    "error": "Usage fetch failed",
+}
+
+
+RELOGIN_STATUSES = frozenset({"relogin_required"})
+MIN_RECOMMEND_HEADROOM = 5.0
+LOGIN_WARN_DAYS = 7
+
+
+class CswapError(Exception):
+    """cswap could not be found, failed, or returned unreadable output."""
+
+
+@dataclass(frozen=True)
+class Window:
+    label: str          # "5h", "7d", or a model name such as "Fable"
+    kind: str           # "five_hour" | "seven_day" | "scoped"
+    pct: float
+    resets_at: datetime | None
+    expected_pct: float | None = None
+    ahead_of_pace: bool | None = None
+    will_last: bool | None = None
+    runs_out_at: datetime | None = None  # cswap's projected exhaustion
+
+
+@dataclass(frozen=True)
+class Spend:
+    used: float
+    limit: float
+    pct: float
+    currency: str
+
+
+@dataclass(frozen=True)
+class Plan:
+    label: str   # "Pro", "Max 5x", "Team Standard", ...
+    kind: str    # "pro" | "max" | "team" | "enterprise" | "free" | "other"
+
+
+@dataclass(frozen=True)
+class Profile:
+    """Claude account profile as saved by Claude Code (oauthAccount)."""
+    plan: Plan | None = None
+    role: str | None = None             # "admin", "user", ...
+    organization: str | None = None
+    subscribed_since: datetime | None = None
+    extra_usage_enabled: bool | None = None
+
+
+@dataclass(frozen=True)
+class CswapSettings:
+    """cswap's own per-account settings."""
+    priority: int = 0
+    threshold: float = 90.0
+    threshold_overridden: bool = False
+    disabled: bool = False
+    folders: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Account:
+    number: int
+    email: str
+    alias: str | None
+    organization: str
+    active: bool
+    status: str
+    stale: bool                 # True when showing last-known usage
+    fetched_at: datetime | None
+    windows: tuple[Window, ...]
+    spend: Spend | None
+    login_expires_at: datetime | None = None
+    profile: Profile | None = None
+    settings: CswapSettings | None = None
+
+    @property
+    def plan(self) -> Plan | None:
+        return self.profile.plan if self.profile else None
+
+    @property
+    def name(self) -> str:
+        return self.alias or self.email.split("@")[0]
+
+    @property
+    def status_text(self) -> str:
+        return STATUS_TEXT.get(self.status, self.status.replace("_", " ").capitalize())
+
+    @property
+    def switch_command(self) -> str:
+        target = self.alias if self.alias and _SAFE_ARG.match(self.alias) else str(self.number)
+        return f"cswap switch {target}"
+
+    @property
+    def needs_relogin(self) -> bool:
+        return self.status in RELOGIN_STATUSES
+
+    @property
+    def has_fable(self) -> bool:
+        return any(w.kind == "scoped" and "fable" in w.label.lower() for w in self.windows)
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    accounts: tuple[Account, ...]
+    taken_at: datetime
+
+
+def find_cswap() -> str:
+    found = shutil.which("cswap")
+    if found:
+        return found
+    fallback = Path.home() / ".local" / "bin" / "cswap.exe"
+    if fallback.exists():
+        return str(fallback)
+    raise CswapError("cswap was not found on PATH or in ~/.local/bin.")
+
+
+def run_cswap_list() -> str:
+    exe = find_cswap()
+    flags = CREATE_NO_WINDOW if os.name == "nt" else 0
+    try:
+        proc = subprocess.run(
+            [exe, "list", "--json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=CSWAP_TIMEOUT_S,
+            creationflags=flags,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CswapError("cswap took too long to respond.") from exc
+    except OSError as exc:
+        raise CswapError(f"Could not start cswap: {exc}") from exc
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        raise CswapError(detail[-1] if detail else f"cswap exited with code {proc.returncode}.")
+    return proc.stdout
+
+
+def load_snapshot() -> Snapshot:
+    return parse_snapshot(run_cswap_list())
+
+
+def parse_snapshot(raw: str, now: datetime | None = None) -> Snapshot:
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise CswapError("cswap returned output that is not JSON.") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("accounts"), list):
+        raise CswapError("cswap JSON has no accounts list.")
+    accounts = tuple(
+        acct for acct in (parse_account(a) for a in data["accounts"]) if acct is not None
+    )
+    return Snapshot(accounts=accounts, taken_at=now or datetime.now(timezone.utc))
+
+
+def parse_account(raw: object) -> Account | None:
+    if not isinstance(raw, dict) or not isinstance(raw.get("email"), str):
+        return None
+    usage = raw.get("usage")
+    fetched = raw.get("usageFetchedAt")
+    stale = False
+    if not isinstance(usage, dict):
+        usage = raw.get("lastGoodUsage")
+        fetched = raw.get("lastGoodFetchedAt")
+        stale = isinstance(usage, dict)
+    usage = usage if isinstance(usage, dict) else {}
+    number = raw.get("number")
+    alias = raw.get("alias")
+    return Account(
+        number=number if isinstance(number, int) else 0,
+        email=raw["email"],
+        alias=alias if isinstance(alias, str) and alias.strip() else None,
+        organization=str(raw.get("organizationName") or ""),
+        active=bool(raw.get("active")),
+        status=str(raw.get("usageStatus") or "unknown"),
+        stale=stale,
+        fetched_at=parse_time(fetched),
+        login_expires_at=parse_time(raw.get("loginExpiresAt")),
+        windows=parse_windows(usage),
+        spend=parse_spend(usage.get("spend")),
+    )
+
+
+def parse_windows(usage: dict) -> tuple[Window, ...]:
+    windows: list[Window] = []
+    for key, kind, label in (("fiveHour", "five_hour", "5h"), ("sevenDay", "seven_day", "7d")):
+        win = _parse_window(usage.get(key), kind, label)
+        if win:
+            windows.append(win)
+    scoped = usage.get("scoped")
+    if isinstance(scoped, list):
+        for entry in scoped:
+            name = entry.get("name") if isinstance(entry, dict) else None
+            win = _parse_window(entry, "scoped", name) if isinstance(name, str) else None
+            if win:
+                windows.append(win)
+    return tuple(windows)
+
+
+def _parse_window(raw: object, kind: str, label: str) -> Window | None:
+    if not isinstance(raw, dict) or not _is_number(raw.get("pct")):
+        return None
+    return Window(
+        label=label,
+        kind=kind,
+        pct=float(raw["pct"]),
+        resets_at=parse_time(raw.get("resetsAt")),
+        expected_pct=float(raw["expectedPct"]) if _is_number(raw.get("expectedPct")) else None,
+        ahead_of_pace=raw.get("aheadOfPace") if isinstance(raw.get("aheadOfPace"), bool) else None,
+        will_last=raw.get("willLastToReset") if isinstance(raw.get("willLastToReset"), bool) else None,
+        runs_out_at=parse_time(raw.get("projectedExhaustionAt")),
+    )
+
+
+def parse_spend(raw: object) -> Spend | None:
+    if not isinstance(raw, dict):
+        return None
+    if not all(_is_number(raw.get(k)) for k in ("used", "limit", "pct")):
+        return None
+    return Spend(
+        used=float(raw["used"]),
+        limit=float(raw["limit"]),
+        pct=float(raw["pct"]),
+        currency=str(raw.get("currency") or "USD"),
+    )
+
+
+def parse_time(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+# ---------- formatting helpers ----------
+
+def format_countdown(target: datetime | None, now: datetime) -> str:
+    if target is None:
+        return ""
+    seconds = int((target - now).total_seconds())
+    if seconds <= 0:
+        return "reset"
+    days, rem = divmod(seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes = max(1, rem // 60) if not (days or hours) else rem // 60
+    if days:
+        return f"{days}d {hours}h"
+    if hours:
+        return f"{hours}h {minutes:02d}m"
+    return f"{minutes}m"
+
+
+def format_clock(target: datetime | None, now: datetime) -> str:
+    if target is None:
+        return ""
+    local = target.astimezone()
+    if local.date() == now.astimezone().date():
+        return local.strftime("%H:%M")
+    return f"{local.strftime('%b')} {local.day} {local.strftime('%H:%M')}"
+
+
+def format_age(then: datetime | None, now: datetime) -> str:
+    if then is None:
+        return "unknown"
+    seconds = max(0, int((now - then).total_seconds()))
+    if seconds < 60:
+        return "just now"
+    if seconds < 3600:
+        return f"{seconds // 60}m ago"
+    if seconds < 86400:
+        return f"{seconds // 3600}h ago"
+    return f"{seconds // 86400}d ago"
+
+
+# ---------- headroom ----------
+
+def effective_pct(window: Window, now: datetime) -> float:
+    """Usage that still counts: a window whose reset time passed is back to 0."""
+    if window.resets_at is not None and window.resets_at <= now:
+        return 0.0
+    return window.pct
+
+
+def headroom(account: Account, now: datetime) -> float | None:
+    """Percent left on the tightest window, or None when usage is not trustworthy."""
+    if account.status != "ok" or account.stale or not account.windows:
+        return None
+    return max(0.0, 100.0 - max(effective_pct(w, now) for w in account.windows))
+
+
+def recommend(accounts: tuple[Account, ...], now: datetime) -> int | None:
+    """Slot number of the inactive account with the most headroom, if worth switching to."""
+    best: tuple[float, int] | None = None
+    for acct in accounts:
+        room = headroom(acct, now)
+        if acct.active or room is None or room < MIN_RECOMMEND_HEADROOM:
+            continue
+        if best is None or room > best[0]:
+            best = (room, acct.number)
+    return best[1] if best else None
+
+
+def format_moment(target: datetime | None, now: datetime) -> str:
+    """'14:05' today, 'Wed 05:05' within a week, else 'Nov 12'."""
+    if target is None:
+        return ""
+    local, today = target.astimezone(), now.astimezone()
+    days = (local.date() - today.date()).days
+    if days == 0:
+        return local.strftime("%H:%M")
+    if 0 < days < 7:
+        return local.strftime("%a %H:%M")
+    return f"{local.strftime('%b')} {local.day}"
+
+
+def format_until(target: datetime | None, now: datetime) -> tuple[str, str]:
+    """Human 'expires' text and a severity: ok | warn | bad | unknown."""
+    if target is None:
+        return "Login expiry unknown", "unknown"
+    seconds = (target - now).total_seconds()
+    if seconds <= 0:
+        return "Login expired", "bad"
+    days = int(seconds // 86400)
+    if days >= 2:
+        text = f"Login expires in {days} days"
+    elif seconds >= 3600:
+        text = f"Login expires in {int(seconds // 3600)}h"
+    else:
+        text = "Login expires within the hour"
+    return text, ("warn" if days < LOGIN_WARN_DAYS else "ok")
+
+
+def format_date(value: datetime | None) -> str:
+    if value is None:
+        return "—"
+    local = value.astimezone()
+    return f"{local.strftime('%b')} {local.day}, {local.year}"
