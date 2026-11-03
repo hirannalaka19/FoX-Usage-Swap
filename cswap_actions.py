@@ -127,12 +127,38 @@ def start_add_account(alias: str | None, active_number: int | None) -> subproces
     return _open_console(cmd)
 
 
-def _run_cswap(args: list[str]) -> subprocess.CompletedProcess:
+def _run_cswap(args: list[str], answer: str | None = None) -> subprocess.CompletedProcess:
+    """Run cswap hidden. `answer` is fed to its prompt; otherwise stdin is closed."""
     flags = CREATE_NO_WINDOW if os.name == "nt" else 0
+    stdin = {"input": answer} if answer is not None else {"stdin": subprocess.DEVNULL}
     return subprocess.run(
         [find_cswap(), *args], capture_output=True, text=True, encoding="utf-8",
-        errors="replace", stdin=subprocess.DEVNULL, timeout=SWITCH_TIMEOUT_S, creationflags=flags,
+        errors="replace", timeout=SWITCH_TIMEOUT_S, creationflags=flags, **stdin,
     )
+
+
+CONFIRM_YES = "y\n"
+
+
+def remove_account(number: int) -> SwitchResult:
+    """`cswap remove N`, answering its 'are you sure' prompt with yes.
+
+    The app asks the user first; cswap has no --yes flag, so the confirmation is
+    passed on stdin (the same thing cswap's own dashboard does internally).
+    """
+    try:
+        proc = _run_cswap(["remove", str(int(number))], answer=CONFIRM_YES)
+    except subprocess.TimeoutExpired:
+        return SwitchResult(ok=False, message="cswap remove took too long.")
+    except (OSError, CswapError) as exc:
+        return SwitchResult(ok=False, message=str(exc))
+    output = "\n".join((proc.stdout, proc.stderr))
+    if proc.returncode == 0 and "Removed" in output:
+        return SwitchResult(ok=True, message=f"Removed account #{int(number)}")
+    if "Cancelled" in output:
+        return SwitchResult(ok=False, message="cswap cancelled the removal.")
+    lines = [ln.strip() for ln in output.splitlines() if ln.strip()]
+    return SwitchResult(ok=False, message=lines[-1] if lines else "cswap remove failed")
 
 
 def set_alias(number: int, alias: str | None) -> SwitchResult:

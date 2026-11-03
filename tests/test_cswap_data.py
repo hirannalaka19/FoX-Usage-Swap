@@ -201,3 +201,50 @@ def test_format_moment_ranges():
 def test_format_date():
     assert format_date(None) == "—"
     assert format_date(datetime(2026, 12, 2, 12, tzinfo=timezone.utc)).endswith("2026")
+
+
+# ---------- plain-language usage problems ----------
+
+from cswap_data import describe_problem  # noqa: E402
+
+
+def problem_account(**fields):
+    raw = {"number": 3, "email": "t@x.com", "active": False, "usageStatus": "ok",
+           "usageFetchedAt": (NOW - timedelta(minutes=2)).isoformat(),
+           "usage": {"fiveHour": {"pct": 10, "resetsAt": (NOW + timedelta(hours=1)).isoformat()}}}
+    raw.update(fields)
+    return parse_snapshot(json.dumps({"accounts": [raw]}), now=NOW).accounts[0]
+
+
+STALE = {"usage": None, "lastGoodUsage": {"fiveHour": {"pct": 98}},
+         "lastGoodFetchedAt": (NOW - timedelta(hours=1)).isoformat()}
+
+
+def test_403_explains_and_offers_relogin():
+    acct = problem_account(usageStatus="unavailable", usageError="http-403",
+                           usageRetryAt=(NOW + timedelta(minutes=30)).isoformat(), **STALE)
+    p = describe_problem(acct, NOW)
+    assert p.title == "Claude refused the usage check" and p.offer_relogin and p.severity == "warn"
+    assert "error 403" in p.detail and "numbers from 1h ago" in p.detail and "next check" in p.detail
+
+
+def test_429_is_a_pause_without_relogin():
+    p = describe_problem(problem_account(usageStatus="unavailable", usageError="http-429", **STALE), NOW)
+    assert p.title == "Usage checks paused" and not p.offer_relogin
+
+
+def test_past_retry_time_is_not_shown():
+    acct = problem_account(usageStatus="unavailable", usageError="http-403",
+                           usageRetryAt=(NOW - timedelta(minutes=5)).isoformat(), **STALE)
+    assert "next check" not in describe_problem(acct, NOW).detail
+
+
+def test_relogin_required_is_red():
+    p = describe_problem(problem_account(usageStatus="relogin_required", **STALE), NOW)
+    assert (p.title, p.severity, p.offer_relogin) == ("Session expired", "bad", True)
+
+
+def test_other_errors_and_healthy_account():
+    assert describe_problem(problem_account(usageError="timeout", usageStatus="unavailable"), NOW).title == "Usage unavailable"
+    assert describe_problem(problem_account(usageError="http-401", usageStatus="unavailable"), NOW).title == "Login rejected"
+    assert describe_problem(problem_account(), NOW) is None

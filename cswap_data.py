@@ -25,6 +25,7 @@ STATUS_TEXT = {
     "token_expired": "Token expired",
     "rate_limited": "Rate limited",
     "error": "Usage fetch failed",
+    "unavailable": "Usage unavailable",
 }
 
 
@@ -96,6 +97,8 @@ class Account:
     windows: tuple[Window, ...]
     spend: Spend | None
     login_expires_at: datetime | None = None
+    usage_error: str | None = None      # e.g. "http-403", from cswap
+    usage_retry_at: datetime | None = None
     profile: Profile | None = None
     settings: CswapSettings | None = None
 
@@ -204,6 +207,8 @@ def parse_account(raw: object) -> Account | None:
         stale=stale,
         fetched_at=parse_time(fetched),
         login_expires_at=parse_time(raw.get("loginExpiresAt")),
+        usage_error=str(raw["usageError"]) if raw.get("usageError") else None,
+        usage_retry_at=parse_time(raw.get("usageRetryAt")),
         windows=parse_windows(usage),
         spend=parse_spend(usage.get("spend")),
     )
@@ -370,3 +375,41 @@ def format_date(value: datetime | None) -> str:
         return "—"
     local = value.astimezone()
     return f"{local.strftime('%b')} {local.day}, {local.year}"
+
+
+@dataclass(frozen=True)
+class Problem:
+    """Why an account's usage is missing or old, in plain words."""
+    title: str
+    detail: str
+    severity: str        # "bad" (red) | "warn" (amber)
+    offer_relogin: bool
+
+
+def _problem_detail(account: Account, now: datetime, lead: str) -> str:
+    parts = [lead] if lead else []
+    if account.stale and account.fetched_at:
+        parts.append(f"numbers from {format_age(account.fetched_at, now)}")
+    if account.usage_retry_at and account.usage_retry_at > now:
+        parts.append(f"next check {format_moment(account.usage_retry_at, now)}")
+    return " · ".join(parts)
+
+
+def describe_problem(account: Account, now: datetime) -> Problem | None:
+    if account.needs_relogin:
+        return Problem("Session expired", _problem_detail(account, now, "sign in again"), "bad", True)
+    error = (account.usage_error or "").lower()
+    if "403" in error:
+        return Problem("Claude refused the usage check",
+                       _problem_detail(account, now, "error 403 · try Re-login"), "warn", True)
+    if "401" in error:
+        return Problem("Login rejected", _problem_detail(account, now, "error 401 · try Re-login"), "warn", True)
+    if "429" in error:
+        return Problem("Usage checks paused", _problem_detail(account, now, "Claude rate limit"), "warn", False)
+    if error:
+        return Problem("Usage unavailable", _problem_detail(account, now, f"error {error}"), "warn", False)
+    if account.status_text:
+        return Problem(account.status_text, _problem_detail(account, now, ""), "warn", False)
+    if account.stale:
+        return Problem("Usage is out of date", _problem_detail(account, now, ""), "warn", False)
+    return None

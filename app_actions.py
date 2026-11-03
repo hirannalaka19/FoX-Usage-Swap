@@ -13,7 +13,9 @@ from collections.abc import Callable
 
 import app_settings as cfg
 import ui_theme as t
-from cswap_actions import normalize_alias, set_alias, start_add_account, start_relogin, switch_account
+from cswap_actions import (
+    normalize_alias, remove_account, set_alias, start_add_account, start_relogin, switch_account,
+)
 from cswap_data import Account, CswapError
 from error_log import log_exception
 from ui_widgets import ConfirmDialog, Field, MenuItem, PopupMenu
@@ -26,6 +28,7 @@ ICON_RENAME = ""
 ICON_TOP = ""
 ICON_UP = ""
 ICON_DOWN = ""
+ICON_DELETE = ""
 
 
 class ActionsMixin:
@@ -154,6 +157,29 @@ class ActionsMixin:
         result = set_alias(number, value or None)
         self.results.put(("action", (result.ok, result.message)))
 
+    # ----- remove -----
+    def _ask_remove(self, acct: Account) -> None:
+        body = (f"cswap forgets {acct.email}: its saved login, alias and settings are deleted. "
+                "Your Claude account itself is not touched. To use it here again, add it with + and sign in.")
+        if acct.active:
+            body += (" This is the account Claude Code is using right now. Claude Code stays signed in to it, "
+                     "but cswap will no longer switch back to it.")
+        self._dialog(title=f"Remove {acct.name}?", body=body, confirm="Remove account", danger=True,
+                     on_confirm=lambda _v: self._remove(acct))
+
+    def _remove(self, acct: Account) -> None:
+        self.toast.show(f"Removing {acct.name}…", "info")
+        threading.Thread(target=self._remove_worker, args=(acct,), daemon=True).start()
+
+    def _remove_worker(self, acct: Account) -> None:
+        try:
+            result = remove_account(acct.number)
+            ok, message = result.ok, (f"Removed {acct.name}" if result.ok else result.message)
+        except Exception as exc:  # always report back
+            log_exception("remove worker", exc)
+            ok, message = False, f"Remove failed: {exc}"
+        self.results.put(("action", (ok, message)))
+
     # ----- order / details -----
     def _move(self, acct: Account, where: str) -> None:
         shown = [a.email.lower() for a in self._ordered_accounts()]  # what the user sees now
@@ -192,5 +218,6 @@ class ActionsMixin:
             MenuItem(ICON_KEY, "Re-login…", lambda: self._ask_relogin(acct)),
             MenuItem(ICON_COPY, "Copy switch command", lambda: self._copy(acct.switch_command)),
             MenuItem(ICON_MAIL, "Copy email", lambda: self._copy(acct.email)),
+            MenuItem(ICON_DELETE, "Remove account…", lambda: self._ask_remove(acct), t.RED),
         ]
         PopupMenu(self.root, self.shapes, self.fonts, self.s, items, x, y)

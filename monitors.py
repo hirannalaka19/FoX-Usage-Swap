@@ -70,3 +70,28 @@ def virtual_bounds(monitors: tuple[Monitor, ...]) -> tuple[int, int, int, int] |
 def fits_on(monitor: Monitor, x: int, y: int, width: int) -> bool:
     """Saved position is usable on this monitor (title bar fully on it)."""
     return monitor.left <= x and x + width <= monitor.right and monitor.top <= y <= monitor.bottom - 60
+
+
+def monitor_at(monitors: tuple[Monitor, ...], x: int, y: int) -> Monitor | None:
+    """Monitor containing the point, else the nearest one horizontally."""
+    for m in monitors:
+        if m.contains(x, y):
+            return m
+    return min(monitors, key=lambda m: min(abs(x - m.left), abs(x - m.right)), default=None)
+
+
+def place_popup(monitors: tuple[Monitor, ...], x: int, y: int, width: int, height: int,
+                anchor_top: int | None = None, margin: int = 8) -> tuple[int, int]:
+    """Keep a popup on the monitor where it was opened.
+
+    Shifts it left if it would cross that monitor's right edge, and opens it
+    upward (ending at anchor_top) if it would run past the bottom.
+    """
+    m = monitor_at(monitors, x, y)
+    if m is None:
+        return x, y
+    x = max(m.left + margin, min(x, m.right - width - margin))
+    if y + height > m.bottom - margin:
+        y = (anchor_top if anchor_top is not None else m.bottom - margin) - height
+    y = max(m.top + margin, y)
+    return x, y
