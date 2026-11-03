@@ -156,3 +156,25 @@ def test_maximize_pulls_window_back_inside_its_monitor():
     frame = FrameMetrics(7, 7, 46)
     assert dock_geometry(RIGHT, Geometry(400, 900, 5000, 100), frame).x == 5120 - 400 - 7
     assert dock_geometry(LEFT, Geometry(400, 900, -300, 100), frame).x == -7
+
+
+# ---------- popup menu placement ----------
+
+def test_popup_stays_on_right_monitor():
+    x, y = mon.place_popup((LEFT, RIGHT), 5000, 500, 184, 200)
+    assert RIGHT.contains(x, y) and x + 184 <= RIGHT.right       # was pulled onto the left monitor before
+    assert (x, y) == (5120 - 184 - 8, 500)
+
+
+def test_popup_untouched_when_it_fits():
+    assert mon.place_popup((LEFT, RIGHT), 4700, 300, 184, 200) == (4700, 300)
+
+
+def test_popup_opens_upward_near_bottom():
+    x, y = mon.place_popup((LEFT, RIGHT), 4700, 1300, 184, 300, anchor_top=1256)
+    assert y == 1256 - 300 and RIGHT.contains(x, y)
+
+
+def test_popup_on_left_monitor_and_no_monitors():
+    assert LEFT.contains(*mon.place_popup((LEFT, RIGHT), 2500, 100, 184, 200))
+    assert mon.place_popup((), 10, 20, 100, 100) == (10, 20)

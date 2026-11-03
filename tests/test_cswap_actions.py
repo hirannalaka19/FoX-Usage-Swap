@@ -263,3 +263,37 @@ def test_find_claude_uses_npm_shim(monkeypatch, tmp_path):
     shim.write_text("")
     monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
     assert actions.find_claude(home=tmp_path) == str(shim)
+
+
+# ---------- remove ----------
+
+def fake_run_with_answer(monkeypatch, proc):
+    calls = []
+    monkeypatch.setattr(actions, "_run_cswap", lambda args, answer=None: calls.append((args, answer)) or proc)
+    return calls
+
+
+def test_remove_account_confirms_on_stdin(monkeypatch):
+    calls = fake_run_with_answer(monkeypatch, FakeProc(0, stdout="Removed Account-3 (b@x.com)\n"))
+    result = actions.remove_account(3)
+    assert calls == [(["remove", "3"], "y\n")]
+    assert result.ok and result.message == "Removed account #3"
+
+
+def test_remove_account_reports_cswap_refusal(monkeypatch):
+    fake_run_with_answer(monkeypatch, FakeProc(1, stderr="Error: Account-3 has a live session; close it first\n"))
+    result = actions.remove_account(3)
+    assert not result.ok and "live session" in result.message
+
+
+def test_remove_account_cancelled(monkeypatch):
+    fake_run_with_answer(monkeypatch, FakeProc(0, stdout="Cancelled\n"))
+    assert actions.remove_account(3).message == "cswap cancelled the removal."
+
+
+def test_run_cswap_feeds_answer_instead_of_closed_stdin(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(actions, "find_cswap", lambda: "cswap.exe")
+    monkeypatch.setattr(actions.subprocess, "run", lambda args, **kw: seen.update(kw) or FakeProc())
+    actions._run_cswap(["remove", "3"], answer="y\n")
+    assert seen["input"] == "y\n" and "stdin" not in seen

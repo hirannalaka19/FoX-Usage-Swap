@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import ui_theme as t
-from cswap_data import Account, Spend, Window, format_age, format_clock, format_countdown, format_moment
+from cswap_data import (
+    Account, Spend, Window, describe_problem, format_clock, format_countdown, format_moment,
+)
 from ui_details import draw_details, draw_info_row
 from ui_shapes import Shapes
 from ui_widgets import ButtonItems, canvas_button
@@ -121,23 +123,28 @@ class AccountCard(tk.Canvas):
     # ----- re-login / status banner -----
     def _draw_banner(self, y: float) -> float:
         a, s, pad, f = self.acct, self.s, self.pad, self.f
-        if not (a.needs_relogin or a.stale or a.status_text):
+        problem = describe_problem(a, self.now)
+        if problem is None:
             return y
-        danger = a.needs_relogin
-        tint, color = (t.RED_SOFT, t.RED) if danger else (t.AMBER_SOFT, t.AMBER)
+        bad = problem.severity == "bad"
+        tint, color = (t.RED_SOFT, t.RED) if bad else (t.AMBER_SOFT, t.AMBER)
         h = 48 * s
         self.create_image(pad, y, image=self.shapes.rounded(self.w - 2 * pad, h, 10 * s, tint), anchor="nw")
         self.create_text(pad + 18 * s, y + h / 2, text=ICON_WARN, fill=color, font=f.icon)
-        title = "Session expired" if danger else (a.status_text or "Usage is out of date")
-        detail = f"Usage from {format_age(a.fetched_at, self.now)}" if a.stale else "Waiting for fresh data"
-        self.create_text(pad + 38 * s, y + 16 * s, text=title, anchor="w", fill=color, font=f.strong)
-        self.create_text(pad + 38 * s, y + 33 * s, text=detail, anchor="w", fill=t.MUTED, font=f.small)
-        if danger:
+        right = self.w - pad - 8 * s
+        if problem.offer_relogin:
             bw = f.strong.measure("Re-login") + 30 * s
-            x2 = self.w - pad - 8 * s
-            canvas_button(self, self.shapes, f, (x2 - bw, y + 9 * s, x2, y + h - 9 * s), tag="relogin",
-                          label="Re-login", fg=t.TEXT, bg="#b4373f", hover="#cc434b", radius=7 * s,
+            bg, hover = ("#b4373f", "#cc434b") if bad else ("#8a6412", "#a3770f")
+            canvas_button(self, self.shapes, f, (right - bw, y + 9 * s, right, y + h - 9 * s), tag="relogin",
+                          label="Re-login", fg=t.TEXT, bg=bg, hover=hover, radius=7 * s,
                           command=lambda: self.actions.relogin(self.acct))
+            right -= bw + 8 * s
+        room = right - pad - 38 * s
+        self.create_text(pad + 38 * s, y + 16 * s, text=t.ellipsize(f.strong, problem.title, room),
+                         anchor="w", fill=color, font=f.strong)
+        detail = problem.detail or "waiting for fresh data"
+        self.create_text(pad + 38 * s, y + 33 * s, text=t.ellipsize(f.small, detail, room),
+                         anchor="w", fill=t.MUTED, font=f.small)
         return y + h + 14 * s
 
     # ----- gauges -----

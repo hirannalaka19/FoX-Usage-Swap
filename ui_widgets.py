@@ -6,6 +6,7 @@ import tkinter as tk
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import monitors
 import ui_theme as t
 from ui_shapes import Shapes
 
@@ -94,8 +95,10 @@ class PopupMenu(tk.Toplevel):
             c.tag_bind(tag, "<Enter>", lambda _e, b=bg_id: c.itemconfigure(b, state="normal"))
             c.tag_bind(tag, "<Leave>", lambda _e, b=bg_id: c.itemconfigure(b, state="hidden"))
             c.tag_bind(tag, "<ButtonRelease-1>", lambda _e, cmd=item.command: self._run(cmd))
-        sw = root.winfo_screenwidth()
-        self.geometry(f"+{min(x, sw - width - 8)}+{y}")
+        # winfo_screenwidth() is only the primary monitor; place on the monitor clicked.
+        px, py = monitors.place_popup(monitors.list_monitors(), x, y, width, height,
+                                      anchor_top=y - int(44 * s))
+        self.geometry(f"+{px}+{py}")
         self._root = root
         self._binds = [
             ("<Button-1>", root.bind("<Button-1>", lambda _e: self.close(), add="+")),
