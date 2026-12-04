@@ -92,8 +92,8 @@ class SystemMixin:
 
     def show_window(self) -> None:
         was_hidden = not self._window_visible()
-        self._clear_of_strip()
         self.wm.show()
+        self._sync_strip()
         if was_hidden:
             self._taskbar_reset()
             self._reschedule_refresh()
@@ -110,6 +110,7 @@ class SystemMixin:
             self.show_window()
         else:
             self.root.withdraw()
+            self._sync_strip()
 
     def _on_close(self) -> None:
         choice = self.settings.on_close if self.has_tray else "quit"
@@ -122,7 +123,7 @@ class SystemMixin:
 
     def _ask_close(self) -> None:
         """The close button: keep running in the tray, or quit."""
-        where = ("the account in use stays on screen in its strip: click it to bring this window back"
+        where = ("the account in use shows in its strip: click it to bring this window back"
                  if self.settings.strip != "off" else "click the fox icon there to bring this window back")
         ConfirmDialog(self.root, self.ui, title=f"Close {t.APP_NAME}?",
                       body=f"Keep it running in the tray? Then {where}.\n\n"
@@ -132,6 +133,7 @@ class SystemMixin:
 
     def _hide_to_tray(self, hint: bool = True) -> None:
         self.root.withdraw()
+        self._sync_strip()
         if hint and not self.settings.tray_hint_shown:
             self.tray.notify("Still running in the tray. Right-click the fox icon to quit.")
             self.settings = self.settings.with_changes(tray_hint_shown=True)

@@ -68,7 +68,7 @@ SECTIONS: tuple[tuple[str, tuple[Option, ...]], ...] = (
         Option("hotkey_enabled", "Global hotkeys", f"{HOTKEY_TEXT} show or hide · {HOTKEY_BEST_TEXT} switch to best"),
         Option("taskbar_progress", "Usage on the taskbar button", "5-hour usage as a progress bar"),
         Option("tray_number", "Usage number in the tray icon", "Off: just the fox logo"),
-        Option("strip", "Account strip", "Name and limits on the right-most monitor",
+        Option("strip", "Account strip", "Shown while the window is in the tray",
                (("off", "Off"), ("taskbar", "Taskbar"), ("top", "Top"))),
         Option("bubble", "Floating bubble", "A small always-on-top usage ring"),
     )),

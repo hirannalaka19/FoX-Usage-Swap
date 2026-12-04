@@ -253,6 +253,20 @@ def test_strip_shows_the_account_in_use_and_its_limits(make_app):
     assert app.strip is None and app.settings.strip == "off" and not app.errors
 
 
+def test_strip_names_the_plan_of_the_account_in_use(make_app):
+    ultra = {**acct(2, "personal", active=True, five=40), "plan": {"label": "Max 20x"}}      # as cswap reports it
+    app = make_app(ultra, acct(3, "work", five=5))
+    app._set_strip("top")
+    assert (app.strip.view.name, app.strip.view.plan) == ("personal", "Ultra")
+    canvas = app.strip.canvas
+    texts = [canvas.itemcget(i, "text").strip() for i in canvas.find_all() if canvas.type(i) == "text"]
+    assert texts.index("Ultra") == texts.index("personal") + 1      # right after the name
+    app.data["snap"] = base.snapshot(acct(2, "personal", five=40), acct(3, "work", active=True, five=5))
+    app.refresh()
+    pump(app, lambda: app.strip.view.name == "work")
+    assert app.strip.view.plan == ""                                # a plan cswap does not report is left out
+
+
 def test_strip_says_why_there_are_no_numbers(make_app):
     app = make_app(acct(2, "personal", active=True, status="unavailable", five=40), acct(3, "work"))
     app._set_strip("taskbar")
@@ -279,18 +293,33 @@ def test_clicking_the_strip_brings_the_window_back(make_app):
     assert not app.errors
 
 
-def test_the_window_moves_out_from_under_the_strip_at_the_top(make_app):
+def test_the_strip_stands_in_for_the_window_while_it_is_in_the_tray(make_app):
     app = make_app()
+    app.tray, app.has_tray = FakeTray(), True
     app._set_strip("top")
-    left, top, right, bottom = app.strip.rect()
-    app.wm.move_to(right - app.wm.normal.width, top)                # the window in the same corner
-    app.root.withdraw()
+    assert app.strip.wanted and app.strip.state() != "withdrawn"    # the window is hidden: the strip shows
     app.strip.on_click()
-    assert app._window_visible() and app.wm.normal.y == bottom      # comes back just below the strip
-    assert (app.settings.x, app.settings.y) == (app.wm.normal.x, bottom)
-    app.wm.move_to(left - app.wm.normal.width - 50, top)            # beside the strip: left alone
-    app.show_window()
-    assert app.wm.normal.y == top and not app.errors
+    assert app._window_visible() and not app.strip.wanted and app.strip.state() == "withdrawn"     # never both
+    app.apply_setting("on_close", "tray")
+    app._on_close()
+    assert not app._window_visible() and app.strip.wanted and app.strip.state() != "withdrawn"
+    app.root.deiconify()                                            # shown some other way (tray, hotkey)
+    pump(app, lambda: not app.strip.wanted)
+    assert app.strip.state() == "withdrawn"
+    app.root.iconify()                                              # minimized counts as away
+    pump(app, lambda: app.strip.wanted)
+    app.root.deiconify()
+    pump(app, lambda: not app.strip.wanted)
+    app._set_strip("taskbar")                                       # opened while the window is on screen
+    assert not app.strip.wanted and app.strip.state() == "withdrawn" and not app.errors
+
+
+def test_the_strip_covers_nothing_but_the_taskbar(make_app):
+    app = make_app()
+    for place in ("top", "taskbar"):
+        app._set_strip(place)
+        on_bar = app.strip.spot == "bar"                            # "dock" where the taskbar cannot be drawn on
+        assert bool(app.strip.attributes("-topmost")) == on_bar     # elsewhere it lies behind other windows
 
 
 # ---------- closing the window ----------
