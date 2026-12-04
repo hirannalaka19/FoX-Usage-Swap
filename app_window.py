@@ -5,7 +5,7 @@ Slow work (cswap calls, downloads) runs on worker threads and reports back
 through `self.results`, so Tk is only touched from the main thread.
 
 The class is assembled from mixins: the account list (app_list), user actions
-(app_actions), Windows integration (app_system), the dashboard / bubble /
+(app_actions), Windows integration (app_system), the bubble / taskbar strip /
 taskbar (app_surfaces) and updates (app_updates).
 """
 
@@ -65,7 +65,6 @@ ICON_PIN = ""
 ICON_PINNED = ""
 ICON_ADD = ""
 ICON_SETTINGS = ""
-ICON_DASH = ""
 ICON_WARN = ""
 ICON_INFO = ""
 
@@ -250,7 +249,6 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
             ("settings", ICON_SETTINGS, t.MUTED, self.open_settings, "Settings"),
             ("pin", ICON_PINNED if self.pinned else ICON_PIN, t.BRAND if self.pinned else t.MUTED,
              self.toggle_pin, "Unpin" if self.pinned else "Keep on top of other windows (Ctrl+T)"),
-            ("dash", ICON_DASH, t.MUTED, self.open_dashboard, "Dashboard with charts (Ctrl+D)"),
             ("add", ICON_ADD, t.MUTED, self._ask_add_account, "Add an account"),
         ]
         for tag, icon, fg, command, tip in buttons:

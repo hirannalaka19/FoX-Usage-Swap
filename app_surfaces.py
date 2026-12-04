@@ -1,8 +1,8 @@
 """Other places the usage shows up (mixed into the app class).
 
-The tray icon (with the usage number), the progress bar on the taskbar
-button, the floating bubble and the dashboard window. All of them follow the
-account Claude Code is using and are refreshed together after every render.
+The tray icon, the progress bar on the taskbar button, the floating bubble
+and the account strip on the second monitor. All of them follow the account
+Claude Code is using and are refreshed together after every render.
 """
 
 from __future__ import annotations
@@ -11,14 +11,16 @@ from datetime import datetime, timezone
 
 import auto_rule
 import system_integration as sysint
+import ui_icons as icons
 import ui_theme as t
-from cswap_data import Account, effective_pct, recommend
+from cswap_data import effective_pct, recommend
 from tray import TrayAccount, TrayState
 from ui_bubble import Bubble, BubbleView
-from ui_dashboard import DashActions, Dashboard, DashModel
+from ui_taskbar import Part, StripView, TaskbarStrip
+from ui_widgets import MenuItem, PopupMenu
 
 GAUGE_LABELS = {"five_hour": "5h", "seven_day": "7d"}
-CHART_BUCKETS = {7: 28, 30: 30}      # points in the dashboard chart: four a day, or one a day
+MAX_STRIP_PARTS = 3                  # limits shown on the taskbar: 5-hour, 7-day and one model
 
 
 class SurfacesMixin:
@@ -27,29 +29,30 @@ class SurfacesMixin:
 
     def _start_surfaces(self) -> None:
         self.taskbar = sysint.TaskbarProgress() if self.services.system_features else None
-        self.dashboard: Dashboard | None = None
         self.bubble: Bubble | None = None
+        self.strip: TaskbarStrip | None = None
         if self.settings.bubble:
             self._open_bubble()
+        if self.settings.strip != "off":
+            self._open_strip()
 
     def _stop_surfaces(self) -> None:
-        for window in (self.dashboard, self.bubble):
+        for window in (self.bubble, self.strip):
             if window is not None and window.winfo_exists():
                 window.destroy()
-        self.dashboard = self.bubble = None
+        self.bubble = self.strip = None
 
     def _rebuild_surfaces(self) -> None:
-        """Theme or size changed: recreate the bubble and the dashboard with the new look."""
-        dash_open = self._dashboard_open()
+        """Theme or size changed: recreate the bubble and the taskbar strip with the new look."""
         self._stop_surfaces()
         if self.settings.bubble:
             self._open_bubble()
-        if dash_open:
-            self.open_dashboard()
+        if self.settings.strip != "off":
+            self._open_strip()
 
     def _surface_open(self) -> bool:
         """Something outside the main window is showing live numbers."""
-        return self._dashboard_open() or self.bubble is not None
+        return self.bubble is not None or self.strip is not None
 
     # ----- the figure everything shows -----
     def _gauge(self, now: datetime) -> tuple[float | None, str]:
@@ -65,7 +68,7 @@ class SurfacesMixin:
         self._update_tray(now)
         self._update_taskbar(now)
         self._update_bubble(now)
-        self._update_dashboard(now)
+        self._update_strip(now)
 
     # ----- tray -----
     def _tray_status(self, now: datetime) -> tuple[str, str]:
@@ -137,48 +140,67 @@ class SurfacesMixin:
         self.bubble.show(BubbleView(pct=None if pct is None else float(round(pct)), label=label,
                                     name=active.name if active else "", theme=t.theme_name()))
 
-    # ----- dashboard -----
-    def _dashboard_open(self) -> bool:
-        return self.dashboard is not None and self.dashboard.winfo_exists()
+    # ----- account strip on the second monitor -----
+    def _open_strip(self) -> None:
+        self.strip = TaskbarStrip(self.root, self.ui, on_click=self.show_window, on_menu=self._strip_menu,
+                                  on_moved=self._strip_moved, gap=self.settings.strip_gap,
+                                  top=self.settings.strip == "top")
+        self._update_strip(datetime.now(timezone.utc))
+        self._clear_of_strip()
 
-    def open_dashboard(self) -> None:
-        if self._dashboard_open():
-            self.dashboard.deiconify()
-            self.dashboard.lift()
-            self.dashboard.focus_force()
+    def _clear_of_strip(self) -> None:
+        """The strip at the top of the screen stays in front: a window under it moves down to just below it."""
+        rect = self.strip.rect() if self.strip is not None and self.strip.spot == "top" else None
+        geo = self.wm.normal
+        if rect is None or geo is None or self.wm.docked is not None:
             return
-        actions = DashActions(
-            show_list=self.show_window, open_settings=self.open_settings, refresh=self.refresh,
-            toggle_auto=lambda: self.apply_setting("auto_switch", not self.settings.auto_switch),
-            switch=self._ask_switch, set_range=lambda days: self.apply_setting("history_range", days),
-            export_history=self._export_history, closed=self._dashboard_closed,
-        )
-        self.dashboard = Dashboard(self.root, self.ui, actions)
-        self._update_dashboard(datetime.now(timezone.utc))
+        left, top, right, bottom = rect
+        if geo.x < right and geo.x + geo.width > left and top <= geo.y < bottom:
+            self.wm.move_to(geo.x, bottom)
+
+    def _set_strip(self, place: str) -> None:
+        """"off", "taskbar" or "top". Another place starts from that place's own default spot."""
+        gap = self.settings.strip_gap if place == self.settings.strip else None
+        self.settings = self.settings.with_changes(strip=place, strip_gap=gap)
+        self._save_settings()
+        if self.strip is not None and self.strip.winfo_exists():
+            self.strip.destroy()
+        self.strip = None
+        if place != "off":
+            self._open_strip()
+        self._refresh_settings_dialog()
         self._reschedule_refresh()
 
-    def _dashboard_closed(self) -> None:
-        self.dashboard = None
+    def _strip_moved(self, gap: int) -> None:
+        self.settings = self.settings.with_changes(strip_gap=gap)
+        self._save_settings()
+        self._clear_of_strip()
 
-    def _dash_series(self, active: Account | None, now: datetime) -> tuple:
-        if active is None:
-            return ()
-        days = self.settings.history_range
-        buckets = CHART_BUCKETS.get(days, 30)
-        return tuple((w.kind, w.label, self.history.peaks(active.email, w.label, now, days, buckets))
-                     for w in active.windows)
-
-    def _dash_model(self, now: datetime) -> DashModel:
+    def _strip_view(self, now: datetime) -> StripView:
         active = self._active_account()
-        on = self.settings.auto_switch
-        return DashModel(
-            active=active, accounts=tuple(self._ordered_accounts()),
-            best=self._account_by_number(recommend(self._accounts(), now) or -1),
-            minute=int(now.timestamp() // 60), status=self.status.split(" · ")[0], auto_on=on,
-            auto_text=f"auto-switch on at {self.settings.auto_switch_pct}%" if on else "auto-switch off",
-            series=self._dash_series(active, now), range_days=self.settings.history_range, theme=t.theme_name(),
-        )
+        if active is None:
+            return StripView(t.APP_NAME, None, (), "no account in use")
+        pct, _label = self._gauge(now)
+        if active.needs_relogin:
+            return StripView(active.name, None, (), "sign in again")
+        if active.status != "ok" or not active.windows:
+            return StripView(active.name, None, (), "usage not readable")
+        parts = tuple(Part(w.label, f"{effective_pct(w, now):.0f}%", t.usage_status(effective_pct(w, now)))
+                      for w in active.windows[:MAX_STRIP_PARTS])
+        return StripView(active.name, None if pct is None else float(round(pct)), parts, "")
 
-    def _update_dashboard(self, now: datetime) -> None:
-        if self._dashboard_open():
-            self.dashboard.show(self._dash_model(now), now.astimezone())
+    def _update_strip(self, now: datetime) -> None:
+        if self.strip is not None and self.strip.winfo_exists():
+            self.strip.show(self._strip_view(now))
+
+    def _strip_menu(self, x: int, y: int) -> None:
+        best = self._account_by_number(recommend(self._accounts(), datetime.now(timezone.utc)) or -1)
+        items = [MenuItem(icons.MONITOR, f"Open {t.APP_NAME}", self.show_window)]
+        if best is not None:
+            items.append(MenuItem(icons.SWITCH, f"Switch to best ({best.name})", self._switch_to_best, t.BRAND))
+        items += [
+            MenuItem(icons.CLOCK, "Refresh now", self.refresh),
+            MenuItem(icons.PALETTE, "Settings…", self.open_settings),
+            MenuItem(icons.MINUS_CIRCLE, "Hide this strip", lambda: self._set_strip("off")),
+        ]
+        PopupMenu(self.root, self.ui, items, x, y, own_focus=True)

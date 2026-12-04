@@ -39,7 +39,12 @@ def snap(*rows):
 
 @pytest.mark.parametrize("raw,label,kind", [
     ({"label": "Ultra", "tier": "default_claude_max_20x", "expired": False}, "Ultra", "ultra"),
-    ({"label": "Max 5x", "expired": False}, "Max 5x", "max"),
+    ({"label": "Max 5x", "expired": False}, "Max", "max"),             # the plans are Free, Pro, Max and Ultra:
+    ({"label": "Max 10x"}, "Max", "max"),                              # a usage multiplier is not part of the name
+    ({"label": "Max 20x"}, "Ultra", "ultra"),
+    ({"label": "Max", "tier": "default_claude_max_20x"}, "Ultra", "ultra"),
+    ({"label": "Max", "tier": "default_claude_max_5x"}, "Max", "max"),
+    ({"label": "Team 5x"}, "Team", "team"),
     ({"label": "Pro", "billingType": "apple_subscription"}, "Pro", "pro"),
     ({"label": "Team"}, "Team", "team"),
     ({"label": "Free"}, "Free", "free"),

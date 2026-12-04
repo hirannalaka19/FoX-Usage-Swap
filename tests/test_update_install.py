@@ -365,7 +365,7 @@ def test_links_round_trip():
     assert toasts.parse_link("foxusageswap://") == ("show",)
     assert toasts.parse_link("foxusageswap://switch/6?k=abc") == ("switch", 6)
     assert toasts.link("best", key="abc") == "foxusageswap://best?k=abc" and toasts.link("best", key="") == toasts.link("best")
-    for command in ("show", "dashboard", "update"):
+    for command in ("show", "update"):
         assert toasts.parse_link(toasts.link(command)) == (command,)
 
 
@@ -433,19 +433,25 @@ def test_quiet_hours(setting, hour, quiet):
 
 
 def test_new_settings_are_validated():
-    good = cfg.from_dict({"quiet_hours": "23-6", "view": "all", "history_range": 30, "auto_weekly_pct": 95,
+    good = cfg.from_dict({"quiet_hours": "23-6", "view": "all", "on_close": "tray", "auto_weekly_pct": 95,
                           "bubble": True, "bubble_x": 2600, "bubble_y": 40, "signin_browser": True,
-                          "auto_leave_unknown": True, "tray_number": False, "taskbar_progress": False})
-    assert (good.quiet_hours, good.view, good.history_range, good.auto_weekly_pct) == ("23-6", "all", 30, 95)
+                          "auto_leave_unknown": True, "tray_number": True, "taskbar_progress": False,
+                          "strip": "top", "strip_gap": 420})
+    assert (good.quiet_hours, good.view, good.on_close, good.auto_weekly_pct) == ("23-6", "all", "tray", 95)
+    assert (good.strip, good.strip_gap) == ("top", 420)
     assert (good.bubble, good.bubble_x, good.bubble_y, good.signin_browser) == (True, 2600, 40, True)
-    assert (good.auto_leave_unknown, good.tray_number, good.taskbar_progress) == (True, False, False)
-    bad = cfg.from_dict({"quiet_hours": "1-2", "view": "grid", "history_range": 365, "auto_weekly_pct": 50,
-                         "bubble": "yes", "bubble_x": "left", "bubble_y": 10 ** 9, "signin_browser": 1})
+    assert (good.auto_leave_unknown, good.tray_number, good.taskbar_progress) == (True, True, False)
+    bad = cfg.from_dict({"quiet_hours": "1-2", "view": "grid", "on_close": "hide", "auto_weekly_pct": 50,
+                         "bubble": "yes", "bubble_x": "left", "bubble_y": 10 ** 9, "signin_browser": 1,
+                         "tray_number": "yes", "strip": "bottom", "strip_gap": -5})
     defaults = cfg.AppSettings()
-    assert (bad.quiet_hours, bad.view, bad.history_range, bad.auto_weekly_pct) == \
-        ("off", defaults.view, 7, 100)
+    assert (bad.quiet_hours, bad.view, bad.on_close, bad.auto_weekly_pct) == \
+        ("off", defaults.view, "ask", 100)
+    assert (bad.tray_number, bad.strip, bad.strip_gap) == (False, "off", None)
+    assert cfg.from_dict({"close_to_tray": False}).on_close == "quit"           # the choice made before 1.2
+    assert cfg.from_dict({"close_to_tray": True}).on_close == "ask"
     assert (bad.bubble, bad.bubble_x, bad.bubble_y, bad.signin_browser) == (False, None, None, False)
-    assert defaults.view == "focus" and defaults.tray_number and defaults.taskbar_progress
+    assert defaults.view == "focus" and not defaults.tray_number and defaults.taskbar_progress
 
 
 # ---------- chart peaks and the history file ----------

@@ -403,7 +403,7 @@ def test_tray_commands_and_settings_toggles(make_app, monkeypatch):
     app.settings_dialog.destroy()
     app._handle_tray(("refresh",))
     app.apply_setting("alerts_enabled", False)
-    app.apply_setting("close_to_tray", False)
-    assert not app.settings.alerts_enabled and not app.settings.close_to_tray
+    app.apply_setting("on_close", "tray")
+    assert not app.settings.alerts_enabled and app.settings.on_close == "tray"
     app._on_close()                                                # no tray: closing quits
     assert app.closing and not app.errors

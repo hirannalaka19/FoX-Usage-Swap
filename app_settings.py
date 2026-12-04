@@ -23,7 +23,8 @@ RETURN_MAIN = ("needed", "reset")       # same as auto_rule.RETURN_WHEN
 WEEKLY_LEVELS = (0, 95, 98, 100)        # same as auto_rule.WEEKLY_LEVELS; 0 = off
 VIEWS = ("focus", "all")                # show only the account in use, or every account
 QUIET_HOURS = ("off", "22-7", "23-6", "0-8")
-HISTORY_RANGES = (7, 30)
+CLOSE_ACTIONS = ("ask", "tray", "quit")
+STRIP_PLACES = ("off", "taskbar", "top")
 MAIN_PRIORITIES = ("first", "last")     # same as auto_rule.PRIORITIES
 MAX_MODEL_LEN = 40
 MAX_NOTE_LEN = 160
@@ -36,7 +37,7 @@ class AppSettings:
     y: int | None = None
     height: int | None = None
     pinned: bool = False
-    close_to_tray: bool = True
+    on_close: str = "ask"              # closing the window: ask / hide to the tray / quit
     tray_hint_shown: bool = False
     theme: str = "system"
     zoom: float = 1.0
@@ -57,11 +58,12 @@ class AppSettings:
     quiet_hours: str = "off"           # no notification pop-ups between these hours
     signin_browser: bool = False       # sign in with the default browser instead of a pasted code
     taskbar_progress: bool = True      # 5-hour usage as a progress bar on the taskbar button
-    tray_number: bool = True           # usage number in the tray icon
+    tray_number: bool = False          # usage number as the tray icon, instead of the logo
     bubble: bool = False               # small always-on-top usage bubble
     bubble_x: int | None = None
     bubble_y: int | None = None
-    history_range: int = 7             # days shown in the dashboard chart
+    strip: str = "off"                 # account in use on the right-most monitor: off / on its taskbar / at the top
+    strip_gap: int | None = None       # its distance from the screen's right edge, in pixels
     app_updates: bool = True           # look for new versions of this app on GitHub
     expanded: tuple[str, ...] = field(default_factory=tuple)   # account emails with details open
     order: tuple[str, ...] = field(default_factory=tuple)      # account emails, top first
@@ -145,7 +147,8 @@ def from_dict(raw: object) -> AppSettings:
         y=_int_or_none(raw.get("y"), -100_000, 100_000),
         height=_int_or_none(raw.get("height"), MIN_HEIGHT, MAX_HEIGHT),
         pinned=raw.get("pinned") is True,
-        close_to_tray=raw.get("close_to_tray") is not False,
+        on_close=_choice(raw.get("on_close"), CLOSE_ACTIONS,
+                         "quit" if raw.get("close_to_tray") is False else "ask"),    # close_to_tray: before 1.2
         tray_hint_shown=raw.get("tray_hint_shown") is True,
         theme=_choice(raw.get("theme"), THEMES, "system"),
         zoom=_choice(raw.get("zoom"), ZOOMS, 1.0),
@@ -166,11 +169,12 @@ def from_dict(raw: object) -> AppSettings:
         quiet_hours=_choice(raw.get("quiet_hours"), QUIET_HOURS, "off"),
         signin_browser=raw.get("signin_browser") is True,
         taskbar_progress=raw.get("taskbar_progress") is not False,
-        tray_number=raw.get("tray_number") is not False,
+        tray_number=raw.get("tray_number") is True,
         bubble=raw.get("bubble") is True,
         bubble_x=_int_or_none(raw.get("bubble_x"), -100_000, 100_000),
         bubble_y=_int_or_none(raw.get("bubble_y"), -100_000, 100_000),
-        history_range=_choice(raw.get("history_range"), HISTORY_RANGES, 7),
+        strip=_choice(raw.get("strip"), STRIP_PLACES, "off"),
+        strip_gap=_int_or_none(raw.get("strip_gap"), 0, 100_000),
         app_updates=raw.get("app_updates") is not False,
         expanded=_email_list(raw.get("expanded")),
         order=_email_list(raw.get("order"), keep_order=True),

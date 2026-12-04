@@ -4,9 +4,9 @@ A small Windows app that shows the usage limits of all your Claude Code accounts
 them, by hand or automatically. It is a window over [cswap](https://pypi.org/project/claude-swap/)
 (claude-swap), the command-line account switcher for Claude Code.
 
-| Account in use | All accounts | Dashboard |
+| Account in use | All accounts | Compact list |
 | --- | --- | --- |
-| ![Main window](docs/img/main.png) | ![All accounts](docs/img/all-accounts.png) | ![Dashboard](docs/img/dashboard.png) |
+| ![Main window](docs/img/main.png) | ![All accounts](docs/img/all-accounts.png) | ![Compact list](docs/img/compact.png) |
 
 The accounts in these pictures are made up (`python tools/demo.py`).
 
@@ -16,7 +16,6 @@ The accounts in these pictures are made up (`python tools/demo.py`).
 - [Requirements](#requirements)
 - [Install](#install)
 - [The main window](#the-main-window)
-- [Dashboard](#dashboard)
 - [Switching accounts](#switching-accounts)
 - [Auto-switch](#auto-switch)
 - [Tray, taskbar, bubble and notifications](#tray-taskbar-bubble-and-notifications)
@@ -36,8 +35,8 @@ The accounts in these pictures are made up (`python tools/demo.py`).
 - One click (or one key) to switch the account Claude Code uses. Open chats follow on their next message.
 - Auto-switch: when the account in use fills up, the app moves to one that has room, also while it
   sits in the tray.
-- A dashboard with a usage chart for the last 7 or 30 days, the room left on every account and the next resets.
-- Usage in the tray icon, on the taskbar button and in an optional floating bubble.
+- The account in use and its limits always in sight on your second monitor, where Windows shows no tray icons.
+- Usage on the taskbar button and in an optional floating bubble.
 - Windows notifications with buttons when a limit is nearly used up, a limit resets or a login is about to expire.
 - Sign-in for new and expired accounts, account backup and restore, folder-to-account mapping, usage history as CSV.
 - Updates itself from this repository's releases, after asking.
@@ -84,13 +83,13 @@ pythonw FoXUsageSwap.pyw
 
 ## The main window
 
-The window opens on the right-most monitor and remembers where you put it. It starts by showing only
+The window opens in the top right corner of the right-most monitor and remembers where you put it. It starts by showing only
 the account Claude Code is using; the bar below it sums up the others. Click "Show all accounts"
 (or press Ctrl+L) to see every account.
 
-| Details opened | Compact list | Light theme |
-| --- | --- | --- |
-| ![Details](docs/img/details.png) | ![Compact list](docs/img/compact.png) | ![Light theme](docs/img/main-light.png) |
+| Details opened | Light theme |
+| --- | --- |
+| ![Details](docs/img/details.png) | ![Light theme](docs/img/main-light.png) |
 
 Each account card shows:
 
@@ -113,24 +112,11 @@ priority and its mapped folders are edited in the card's details.
 The maximize button does not go full screen: it stretches the window to the full height of the
 screen in place. Press it again to restore.
 
-## Dashboard
-
-Ctrl+D, the chart button in the header, or "Dashboard" in the tray menu.
-
-![Dashboard, light theme](docs/img/dashboard-light.png)
-
-- **Account in use**: plan, email, login expiry and the two main limits.
-- **Usage**: the highest reading of each limit per part of the day, for the last 7 or 30 days. The
-  page icon saves every stored reading as a CSV file.
-- **Limits now**: all limits of the account in use as rings.
-- **Room left**: how much of each account is still free.
-- **Next resets**: when each account's 5-hour and 7-day limits reset over the coming week.
-
-The dashboard, the settings window and every dialog open on the monitor the main window is on.
+The settings window and every dialog open on the monitor the main window is on.
 
 ## Switching accounts
 
-- The switch button on a card, or the big button on the dashboard ("Switch to best").
+- The switch button on a card.
 - Ctrl+1 to Ctrl+9 for the first nine accounts in your own order, Ctrl+B for the one with most room.
 - Ctrl+Alt+B from anywhere in Windows.
 - The tray menu, or the "Switch to best" button on a usage notification.
@@ -162,10 +148,24 @@ accounts and accounts with an expired login are never chosen.
 
 ## Tray, taskbar, bubble and notifications
 
-- **Tray icon**: the usage of the account in use as a number, coloured green, amber or red. Hover
-  for all limits, right-click for the menu (switch, auto-switch, bubble, pin on top, add account,
-  settings, check for updates, quit). Closing the window keeps the app running in the tray.
-- **Taskbar button**: the same usage as a progress bar.
+- **Closing the window**: the app asks whether to go to the tray or to quit. In the tray it keeps
+  watching the limits, switching and notifying. Settings > Windows > "When the window is closed"
+  makes one of the two the fixed answer.
+- **Tray icon**: the fox logo. Hover for all limits of the account in use, right-click for the menu
+  (switch, auto-switch, bubble, pin on top, add account, settings, check for updates, quit). The
+  icon can show the usage as a coloured number instead (Settings > Windows).
+- **Account strip**: Windows puts tray icons on the main monitor only. With this option (Settings >
+  Windows, off by default), the name of the account in use and its limits stay in sight on the
+  right-most monitor, in the taskbar's own colour and always in front. Click it to bring the window
+  back, drag it sideways to move it, right-click for a menu (open, switch to best, refresh,
+  settings, hide). It steps aside while something runs full screen.
+  - **Taskbar**: on that monitor's taskbar. A replacement taskbar that Windows keeps in front of
+    every other program (DisplayFusion's, for one) cannot be drawn on: there the strip sits as a
+    tab on the taskbar's top edge.
+  - **Top**: in the top right corner of the screen. The app's window opens right below it.
+
+  ![Account strip](docs/img/taskbar-strip.png)
+- **Taskbar button**: the usage of the account in use as a progress bar.
 - **Floating bubble**: a small always-on-top ring. Drag it anywhere, click it to open the window,
   right-click to close it.
 - **Notifications**: a limit reaches the alert level (80, 90 or 95%), a limit that was nearly full
@@ -187,7 +187,6 @@ Starting the app a second time brings the running copy forward.
 | Ctrl+1 … Ctrl+9 | Switch to that account (your own order) |
 | Ctrl+B | Switch to the account with most room |
 | Ctrl+L | Account in use / all accounts |
-| Ctrl+D | Dashboard |
 | Ctrl+F | Search |
 | Ctrl+T | Pin on top |
 | F5 | Refresh now |
@@ -204,7 +203,7 @@ The gear icon, or "Settings…" in the tray menu.
 | Tab | Options |
 | --- | --- |
 | Look | Theme (system, dark, light), size, what the window shows first, compact list |
-| Windows | Start with Windows, keep running when closed, global hotkeys, taskbar progress, tray number, floating bubble |
+| Windows | Start with Windows, what closing the window does, global hotkeys, taskbar progress, tray number, account strip, floating bubble |
 | Alerts | Usage alerts on or off, alert level, quiet hours |
 | Auto-switch | See [Auto-switch](#auto-switch) |
 | Accounts | Sign in with the default browser or a pasted code, back up and restore accounts, export the usage history |
@@ -246,7 +245,7 @@ accounts: keep it private and never upload or share it.
 **Folders.** "Mapped folders > Add" in a card's details runs `cswap map`, so Claude Code started in
 that folder always uses that account. Mapped folders are listed there, each with a Remove button.
 
-**History.** Usage readings of the last 35 days are kept for the charts. "Export CSV…" writes them
+**History.** Usage readings of the last 35 days are kept for the graph in a card's details. "Export CSV…" writes them
 as `time_utc, account, limit, percent_used`.
 
 ## Where data is kept
@@ -256,7 +255,7 @@ Everything the app stores is in `%APPDATA%\FoXUsageSwap\`:
 | File | Contents |
 | --- | --- |
 | `settings.json` | Window place, theme, order, notes, alert and auto-switch options |
-| `history.jsonl` | Usage readings for the charts (35 days are kept) |
+| `history.jsonl` | Usage readings for the graphs (35 days are kept) |
 | `app.log` | Unexpected errors, if any |
 | `update\` | A downloaded update, until it is installed |
 
@@ -306,7 +305,7 @@ publishes it as a GitHub release. Installed copies find it within a day and offe
 | `app_list.py` | Account list: toolbar, focus and all-accounts views, layout, keys, drag to reorder |
 | `app_actions.py` | User actions: switch, sign-in, notes, folders, backup, cswap settings |
 | `app_system.py` | Tray, hotkeys, notifications, auto-switch, settings window, requests from a second copy |
-| `app_surfaces.py` | Tray number, taskbar progress, bubble, dashboard |
+| `app_surfaces.py` | Tray icon, taskbar progress, bubble, account strip |
 | `app_updates.py`, `self_update.py`, `app_update.ps1` | Update checks for cswap and the app, download and swap |
 | `installer.py`, `build_exe.py`, `release.py`, `version.py` | Install, build and release |
 | `auto_rule.py` | The auto-switch rule (no UI, no I/O) |
@@ -314,7 +313,7 @@ publishes it as a GitHub release. Installed copies find it within a day and offe
 | `cswap_actions.py`, `cswap_tools.py`, `cswap_version.py` | The cswap commands the app runs |
 | `alerts.py`, `history.py`, `view.py`, `app_settings.py` | Notification rules, usage history, search and sort, settings |
 | `toasts.py`, `tray.py`, `system_integration.py` | Windows notifications, tray icon, autostart, hotkeys, taskbar |
-| `ui_*.py` | Theme, shapes, icons, widgets, cards, charts, dashboard, bubble, settings |
+| `ui_*.py` | Theme, shapes, icons, widgets, cards, bubble, account strip (`ui_taskbar.py`), settings |
 | `window_manager.py`, `monitors.py` | Window placement on one or two monitors |
 | `tools/` | Demo data and the screenshot tool |
 

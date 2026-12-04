@@ -206,11 +206,14 @@ class MenuItem:
 class PopupMenu(tk.Toplevel):
     """Rounded context menu that closes on outside click or Escape."""
 
-    def __init__(self, root: tk.Misc, ui: t.Ui, items: list[MenuItem], x: int, y: int) -> None:
+    def __init__(self, root: tk.Misc, ui: t.Ui, items: list[MenuItem], x: int, y: int,
+                 own_focus: bool = False) -> None:
+        """`own_focus`: for a menu opened while the main window is hidden; it closes when it loses focus."""
         super().__init__(root)
         self.overrideredirect(True)
         self.attributes("-topmost", True)
         self.configure(bg=t.BG)
+        self.items = tuple(items)
         s, fonts, shapes = ui.s, ui.fonts, ui.shapes
         row_h, pad = int(32 * s), int(6 * s)
         width = int(max(fonts.body.measure(i.text) for i in items) + 64 * s)
@@ -240,6 +243,10 @@ class PopupMenu(tk.Toplevel):
             (seq, root.bind(seq, lambda _e: self.close(), add="+"))
             for seq in ("<Button-1>", "<Escape>", "<Deactivate>", "<Unmap>")
         ]
+        if own_focus:
+            self.bind("<FocusOut>", lambda _e: self.close())
+            self.bind("<Escape>", lambda _e: self.close())
+            self.focus_force()
 
     def close(self) -> None:
         if not self.winfo_exists():
@@ -269,7 +276,8 @@ class ConfirmDialog(tk.Toplevel):
 
     def __init__(self, root: tk.Misc, ui: t.Ui, *, title: str, body: str, confirm: str,
                  on_confirm: Callable[[str], None], danger: bool = False,
-                 field: Field | None = None) -> None:
+                 field: Field | None = None, other: tuple[str, Callable[[], None]] | None = None) -> None:
+        """`other`: a second choice (label, command) in place of Cancel; Escape still just closes."""
         super().__init__(root)
         self.withdraw()
         self.title(t.APP_NAME)
@@ -297,7 +305,8 @@ class ConfirmDialog(tk.Toplevel):
                       fg=t.RED if danger else t.BRAND, bg=ok_bg, hover=ok_hover, command=self._confirm)
         cancel_x2 = width - pad - ok_w - 8 * s
         canvas_button(c, ui, (cancel_x2 - 84 * s, by1, cancel_x2, by2), tag="cancel",
-                      label="Cancel", fg=t.MUTED, command=self.destroy)
+                      label=other[0] if other else "Cancel", fg=t.MUTED,
+                      command=(lambda: self._other(other[1])) if other else self.destroy)
         self.bind("<Escape>", lambda _e: self.destroy())
         self.bind("<Return>", lambda _e: self._confirm())
         self._show(root, width)
@@ -342,6 +351,11 @@ class ConfirmDialog(tk.Toplevel):
         if self.entry:
             self.entry.focus_set()
             self.entry.select_range(0, "end")
+
+    def _other(self, command: Callable[[], None]) -> None:
+        self.grab_release()
+        self.destroy()
+        command()
 
     def _confirm(self) -> None:
         if self._validate():

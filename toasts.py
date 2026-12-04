@@ -84,7 +84,7 @@ def parse_link(text: str) -> tuple | None:
     command = parts[0].lower()
     if command == "switch" and len(parts) == 2 and _account_number(parts[1]) is not None:
         return ("switch", _account_number(parts[1]))
-    if command in ("show", "best", "dashboard", "update") and len(parts) == 1:
+    if command in ("show", "best", "update") and len(parts) == 1:
         return (command,)
     return None
 

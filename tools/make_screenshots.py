@@ -53,9 +53,9 @@ class Shot:
     window: Callable[[FoxUsageSwapApp], tk.Misc] | None = None      # None: the main window
 
 
-def _dashboard(app: FoxUsageSwapApp) -> tk.Misc:
-    app.open_dashboard()
-    return app.dashboard
+def _strip(app: FoxUsageSwapApp) -> tk.Misc:
+    app._set_strip("taskbar")
+    return app.strip
 
 
 def _bubble(app: FoxUsageSwapApp) -> tk.Misc:
@@ -76,8 +76,7 @@ SHOTS = (
     Shot("all-accounts", view="all"),
     Shot("compact", view="all", settings={"compact": True}),
     Shot("details", settings={"expanded": ["studio@example.com"]}),
-    Shot("dashboard", window=_dashboard),
-    Shot("dashboard-light", theme="light", window=_dashboard),
+    Shot("taskbar-strip", window=_strip),
     Shot("settings-auto-switch", window=_settings(SETTINGS_AUTO)),
     Shot("settings-updates", window=_settings(SETTINGS_UPDATES)),
     Shot("bubble", window=_bubble),
