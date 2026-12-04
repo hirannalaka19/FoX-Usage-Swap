@@ -49,49 +49,51 @@ def test_normalize_alias_rejects(raw):
         actions.normalize_alias(raw)
 
 
-# ---------- sign-in command ----------
+# ---------- sign-in command (cswap login) ----------
 
-def test_relogin_command_includes_email_and_restore():
-    cmd = actions.build_login_command("claude.exe", "cswap.exe", mode="relogin",
-                                      email="me@example.com", restore_number=3)
+def test_relogin_command_runs_cswap_login_for_the_slot():
+    cmd = actions.build_login_command(r"C:\bin\cswap.exe", r"C:\code\claude.exe", number=3, label="work")
     assert cmd[:4] == ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass"]
-    assert cmd[cmd.index("-Mode") + 1] == "relogin"
-    assert cmd[cmd.index("-Email") + 1] == "me@example.com"
-    assert cmd[cmd.index("-RestoreNumber") + 1] == "3"
     assert cmd[cmd.index("-File") + 1].endswith("account_login.ps1")
+    assert cmd[cmd.index("-Cswap") + 1] == r"C:\bin\cswap.exe"
+    assert cmd[cmd.index("-ClaudeDir") + 1] == r"C:\code"            # Claude Code's folder goes on PATH
+    assert cmd[cmd.index("-Number") + 1] == "3" and cmd[cmd.index("-Label") + 1] == "work"
+    assert "-Browser" not in cmd and "-Email" not in cmd and "-RestoreNumber" not in cmd
 
 
-def test_add_command_normalizes_alias_and_skips_email():
-    cmd = actions.build_login_command("c", "s", mode="add", alias="Team-2")
-    assert "-Email" not in cmd and "-RestoreNumber" not in cmd
+def test_add_command_normalizes_alias_and_has_no_slot():
+    cmd = actions.build_login_command("s", None, alias="Team-2", browser=True)
+    assert "-Number" not in cmd and "-ClaudeDir" not in cmd and "-Browser" in cmd
     assert cmd[cmd.index("-Alias") + 1] == "team-2"
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"mode": "relogin", "email": "not an email"},
-    {"mode": "relogin", "email": "a@b.com; calc"},
-    {"mode": "add", "alias": "bad alias"},
-    {"mode": "delete"},
-])
+def test_label_is_cleaned_for_the_window_title():
+    cmd = actions.build_login_command("s", None, number=2, label="a&b|c\"x")
+    assert cmd[cmd.index("-Label") + 1] == "abcx"
+
+
+@pytest.mark.parametrize("kwargs", [{"alias": "bad alias"}, {"number": 0}, {"number": -4}])
 def test_login_command_rejects_bad_input(kwargs):
     with pytest.raises(CswapError):
         actions.build_login_command("c", "s", **kwargs)
 
 
-def test_start_relogin_does_not_restore_when_account_is_active(monkeypatch):
-    captured = {}
+def test_start_relogin_and_add_never_switch(monkeypatch):
+    captured = []
     monkeypatch.setattr(actions, "find_claude", lambda: "claude.exe")
     monkeypatch.setattr(actions, "find_cswap", lambda: "cswap.exe")
-    monkeypatch.setattr(actions, "_open_console", lambda cmd: captured.setdefault("cmd", cmd))
-    acct = snapshot(account(2, active=True)).accounts[0]
-    actions.start_relogin(acct, active_number=2)
-    assert "-RestoreNumber" not in captured["cmd"]
+    monkeypatch.setattr(actions, "_open_console", lambda cmd: captured.append(cmd) or "proc")
+    acct = snapshot(account(2), account(3, active=True)).accounts[0]
+    assert actions.start_relogin(acct) == "proc" and actions.start_add_account("x") == "proc"
+    relogin, add = captured
+    assert relogin[relogin.index("-Number") + 1] == "2" and "-Number" not in add
+    assert not any("Restore" in part for part in relogin + add)
 
 
 def test_start_add_account_requires_claude(monkeypatch):
     monkeypatch.setattr(actions, "find_claude", lambda: None)
     with pytest.raises(CswapError):
-        actions.start_add_account(None, 2)
+        actions.start_add_account(None)
 
 
 # ---------- switch output ----------
@@ -224,15 +226,13 @@ def test_run_cswap_passes_hidden_window_and_no_stdin(monkeypatch):
 
 # ---------- console launch ----------
 
-def test_start_relogin_restores_previous_account(monkeypatch):
+def test_start_relogin_opens_a_new_console(monkeypatch):
     captured = {}
     monkeypatch.setattr(actions, "find_claude", lambda: "claude.exe")
     monkeypatch.setattr(actions, "find_cswap", lambda: "cswap.exe")
     monkeypatch.setattr(actions.subprocess, "Popen", lambda cmd, **kw: captured.update(cmd=cmd, **kw) or "proc")
     acct = snapshot(account(2), account(3, active=True)).accounts[0]
-    assert actions.start_relogin(acct, active_number=3) == "proc"
-    cmd = captured["cmd"]
-    assert cmd[cmd.index("-RestoreNumber") + 1] == "3"
+    assert actions.start_relogin(acct) == "proc"
     assert captured["creationflags"] == actions.CREATE_NEW_CONSOLE
 
 

@@ -95,3 +95,62 @@ def place_popup(monitors: tuple[Monitor, ...], x: int, y: int, width: int, heigh
         y = (anchor_top if anchor_top is not None else m.bottom - margin) - height
     y = max(m.top + margin, y)
     return x, y
+
+
+Rect = tuple[int, int, int, int]      # x, y, width, height of a window
+
+
+def monitor_of(monitors: tuple[Monitor, ...], rect: Rect) -> Monitor | None:
+    """The monitor a window is on: the one holding its centre."""
+    x, y, width, height = rect
+    return monitor_at(monitors, x + width // 2, y + height // 2)
+
+
+def clamp_to(monitor: Monitor, x: int, y: int, width: int, height: int, margin: int = 8) -> tuple[int, int]:
+    """Move a window so all of it is on this monitor (top-left wins when it is too big)."""
+    x = max(monitor.left + margin, min(x, monitor.right - width - margin))
+    y = max(monitor.top + margin, min(y, monitor.bottom - height - margin))
+    return x, y
+
+
+def place_beside(monitors: tuple[Monitor, ...], anchor: Rect, width: int, height: int,
+                 gap: int = 12, margin: int = 8) -> tuple[int, int]:
+    """A second window next to `anchor`, on the anchor's monitor.
+
+    To its right when that fits, else to its left, else over it; never across
+    the edge onto another monitor.
+    """
+    ax, ay, aw, _ah = anchor
+    m = monitor_of(monitors, anchor)
+    if m is None:
+        return ax + aw + gap, ay
+    if ax + aw + gap + width <= m.right - margin:
+        x = ax + aw + gap
+    elif ax - gap - width >= m.left + margin:
+        x = ax - gap - width
+    else:
+        x = ax + aw - width
+    return clamp_to(m, x, ay, width, height, margin)
+
+
+def place_over(monitors: tuple[Monitor, ...], anchor: Rect, width: int, height: int,
+               drop: int = 0, margin: int = 8) -> tuple[int, int]:
+    """A dialog centred across `anchor`, `drop` below its top, kept on the anchor's monitor."""
+    ax, ay, aw, _ah = anchor
+    x, y = ax + (aw - width) // 2, ay + drop
+    m = monitor_of(monitors, anchor)
+    return (x, max(0, y)) if m is None else clamp_to(m, x, y, width, height, margin)
+
+
+def place_centered(monitors: tuple[Monitor, ...], anchor: Rect, width: int, height: int,
+                   margin: int = 8) -> tuple[int, int] | None:
+    """A large window in the middle (a little above it) of the anchor's monitor."""
+    m = monitor_of(monitors, anchor)
+    if m is None:
+        return None
+    return clamp_to(m, m.left + (m.width - width) // 2, m.top + (m.height - height) // 3, width, height, margin)
+
+
+def on_any(monitors: tuple[Monitor, ...], x: int, y: int, width: int, height: int) -> bool:
+    """A remembered spot is still fully on one of the monitors (a monitor may have been unplugged)."""
+    return any(m.left <= x and x + width <= m.right and m.top <= y and y + height <= m.bottom for m in monitors)

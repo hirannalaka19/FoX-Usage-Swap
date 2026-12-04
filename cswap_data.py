@@ -29,6 +29,7 @@ STATUS_TEXT = {
 }
 
 
+SUPPORTED_SCHEMAS = frozenset({1})   # `cswap list --json` schemaVersion values this app was built for
 RELOGIN_STATUSES = frozenset({"relogin_required"})
 MIN_RECOMMEND_HEADROOM = 5.0
 LOGIN_WARN_DAYS = 7
@@ -60,14 +61,13 @@ class Spend:
 
 @dataclass(frozen=True)
 class Plan:
-    label: str   # "Pro", "Max 5x", "Team Standard", ...
-    kind: str    # "pro" | "max" | "team" | "enterprise" | "free" | "other"
+    label: str   # "Pro", "Max 5x", "Ultra", "Team Standard", ...
+    kind: str    # "pro" | "max" | "ultra" | "team" | "enterprise" | "free" | "lapsed" | "other"
 
 
 @dataclass(frozen=True)
 class Profile:
     """Claude account profile as saved by Claude Code (oauthAccount)."""
-    plan: Plan | None = None
     role: str | None = None             # "admin", "user", ...
     organization: str | None = None
     subscribed_since: datetime | None = None
@@ -99,12 +99,15 @@ class Account:
     login_expires_at: datetime | None = None
     usage_error: str | None = None      # e.g. "http-403", from cswap
     usage_retry_at: datetime | None = None
+    cswap_plan: Plan | None = None       # plan as cswap reports it (cswap 0.30+)
+    cswap_disabled: bool = False         # `disabled` in the JSON (cswap disable)
+    cswap_threshold: float | None = None  # `threshold` in the JSON (cswap threshold)
     profile: Profile | None = None
     settings: CswapSettings | None = None
 
     @property
     def plan(self) -> Plan | None:
-        return self.profile.plan if self.profile else None
+        return self.cswap_plan
 
     @property
     def name(self) -> str:
@@ -132,6 +135,7 @@ class Account:
 class Snapshot:
     accounts: tuple[Account, ...]
     taken_at: datetime
+    notices: tuple[str, ...] = ()          # format / compatibility warnings
 
 
 def find_cswap() -> str:
@@ -181,7 +185,13 @@ def parse_snapshot(raw: str, now: datetime | None = None) -> Snapshot:
     accounts = tuple(
         acct for acct in (parse_account(a) for a in data["accounts"]) if acct is not None
     )
-    return Snapshot(accounts=accounts, taken_at=now or datetime.now(timezone.utc))
+    notices: tuple[str, ...] = ()
+    schema = data.get("schemaVersion")
+    if schema is not None and schema not in SUPPORTED_SCHEMAS:
+        notices = (f"cswap changed its data format (version {schema}). Some details may be missing.",)
+    elif len(accounts) < len(data["accounts"]):
+        notices = ("Some accounts from cswap could not be read.",)
+    return Snapshot(accounts=accounts, taken_at=now or datetime.now(timezone.utc), notices=notices)
 
 
 def parse_account(raw: object) -> Account | None:
@@ -209,9 +219,31 @@ def parse_account(raw: object) -> Account | None:
         login_expires_at=parse_time(raw.get("loginExpiresAt")),
         usage_error=str(raw["usageError"]) if raw.get("usageError") else None,
         usage_retry_at=parse_time(raw.get("usageRetryAt")),
+        cswap_plan=parse_plan(raw.get("plan")),
+        cswap_disabled=raw.get("disabled") is True,
+        cswap_threshold=float(raw["threshold"]) if _is_number(raw.get("threshold")) else None,
         windows=parse_windows(usage),
         spend=parse_spend(usage.get("spend")),
     )
+
+
+PLAN_KINDS = (("ultra", "ultra"), ("max", "max"), ("pro", "pro"), ("team", "team"),
+              ("enterprise", "enterprise"), ("free", "free"))
+
+
+def parse_plan(raw: object) -> Plan | None:
+    """cswap's `plan` row field: {"label": "Ultra", "expired": false, ...}."""
+    if not isinstance(raw, dict):
+        return None
+    label = raw.get("label")
+    if not isinstance(label, str) or not label.strip():
+        return None
+    label = " ".join(label.split())[:24]
+    if raw.get("expired") is True:
+        return Plan("Free (lapsed)", "lapsed")       # the subscription ended
+    lower = label.lower()
+    kind = next((k for word, k in PLAN_KINDS if word in lower), "other")
+    return Plan(label, kind)
 
 
 def parse_windows(usage: dict) -> tuple[Window, ...]:
@@ -384,6 +416,7 @@ class Problem:
     detail: str
     severity: str        # "bad" (red) | "warn" (amber)
     offer_relogin: bool
+    action: str = "Re-login"   # label of the button offered
 
 
 def _problem_detail(account: Account, now: datetime, lead: str) -> str:

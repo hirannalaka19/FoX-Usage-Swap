@@ -47,6 +47,22 @@ def parse_geometry(text: str) -> Geometry | None:
     return Geometry(int(w), int(h), int(x.replace("+", "")), int(y.replace("+", "")))
 
 
+def window_rect(window: tk.Misc) -> mon.Rect:
+    """Where a top-level window is (or will be, while it is hidden in the tray): x, y, width, height."""
+    window.update_idletasks()
+    if window.winfo_ismapped() and window.winfo_width() > 1:
+        return window.winfo_rootx(), window.winfo_rooty(), window.winfo_width(), window.winfo_height()
+    asked = parse_geometry(window.winfo_toplevel().geometry())
+    if asked is not None and asked.width > 1:
+        return asked.x, asked.y, asked.width, asked.height
+    return window.winfo_rootx(), window.winfo_rooty(), max(1, window.winfo_width()), max(1, window.winfo_height())
+
+
+def frame_allowance(scale: float) -> int:
+    """Title bar and borders in pixels, for windows whose Tk size leaves them out."""
+    return int(FRAME_ALLOWANCE * scale)
+
+
 def max_client_height(monitor: mon.Monitor, scale: float) -> int:
     """Tallest window body that keeps the whole window (frame included) on the work area."""
     return monitor.height - int((2 * EDGE_GAP + FRAME_ALLOWANCE) * scale)
@@ -128,17 +144,34 @@ class WindowManager:
         """Resize to fit content (never while docked), keeping the window on its monitor."""
         if self.docked is not None or self.normal is None:
             return
-        right = mon.rightmost(self.monitors)
         geo = self.normal
-        if right is not None:
-            height = min(height, max_client_height(right, self.scale))
-            bottom = right.bottom - int((EDGE_GAP + FRAME_ALLOWANCE) * self.scale)
+        here = self._monitor_of(geo)
+        if here is not None:
+            height = min(height, max_client_height(here, self.scale))
+            bottom = here.bottom - int((EDGE_GAP + FRAME_ALLOWANCE) * self.scale)
             y = min(geo.y, bottom - height)
-            geo = Geometry(geo.width, height, geo.x, max(right.top, y))
+            geo = Geometry(geo.width, height, geo.x, max(here.top, y))
         else:
             geo = Geometry(geo.width, height, geo.x, geo.y)
         self.normal = geo
         self.root.geometry(geo.to_tk())
+
+    def _monitor_of(self, geo: Geometry) -> mon.Monitor | None:
+        self.monitors = mon.list_monitors() or self.monitors
+        return mon.monitor_at(self.monitors, geo.x + geo.width // 2, geo.y + 20)
+
+    def set_width(self, width: int) -> None:
+        """Change the window width (size setting), keeping its right edge where it was."""
+        if self.normal is None:
+            return
+        self.docked = None
+        geo = self.normal
+        x = geo.x + geo.width - width
+        here = self._monitor_of(geo)
+        if here is not None:
+            x = max(here.left, min(x, here.right - width))
+        self.normal = Geometry(width, geo.height, x, geo.y)
+        self._apply(self.normal)
 
     def show(self) -> None:
         self.root.deiconify()

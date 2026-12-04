@@ -178,3 +178,62 @@ def test_popup_opens_upward_near_bottom():
 def test_popup_on_left_monitor_and_no_monitors():
     assert LEFT.contains(*mon.place_popup((LEFT, RIGHT), 2500, 100, 184, 200))
     assert mon.place_popup((), 10, 20, 100, 100) == (10, 20)
+
+
+# ---------- second windows stay on the main window's monitor ----------
+
+MAIN_ON_RIGHT = (2560 + 24, 300, 416, 720)       # main window at the left edge of the right monitor
+MAIN_FAR_RIGHT = (5120 - 440, 300, 416, 720)     # ...and at its right edge
+MAIN_ON_LEFT = (1900, 300, 416, 720)
+
+
+def test_monitor_of_uses_the_window_centre():
+    assert mon.monitor_of((LEFT, RIGHT), MAIN_ON_RIGHT) == RIGHT
+    assert mon.monitor_of((LEFT, RIGHT), MAIN_ON_LEFT) == LEFT
+    assert mon.monitor_of((LEFT, RIGHT), (2400, 300, 416, 720)) == RIGHT      # straddling: where most of it is
+    assert mon.monitor_of((), MAIN_ON_RIGHT) is None
+
+
+@pytest.mark.parametrize("anchor,screen", [(MAIN_ON_RIGHT, RIGHT), (MAIN_FAR_RIGHT, RIGHT), (MAIN_ON_LEFT, LEFT),
+                                           ((24, 300, 416, 720), LEFT), ((2560 - 430, 300, 416, 720), LEFT)])
+def test_settings_open_beside_the_window_on_the_same_monitor(anchor, screen):
+    width, height = 680, 600
+    x, y = mon.place_beside((LEFT, RIGHT), anchor, width, height)
+    assert screen.left <= x and x + width <= screen.right and screen.top <= y and y + height <= screen.bottom
+    ax, _ay, aw, _ah = anchor
+    assert x >= ax + aw or x + width <= ax                    # beside the window, not on top of it
+
+
+def test_beside_prefers_the_right_then_the_left_then_overlaps():
+    assert mon.place_beside((LEFT, RIGHT), MAIN_ON_RIGHT, 680, 600) == (2584 + 416 + 12, 300)
+    assert mon.place_beside((LEFT, RIGHT), MAIN_FAR_RIGHT, 680, 600)[0] == 5120 - 440 - 12 - 680
+    small = mon.Monitor(0, 0, 900, 700)
+    x, y = mon.place_beside((small,), (200, 100, 416, 500), 680, 600)
+    assert 8 <= x and x + 680 <= 900 - 8 and y + 600 <= 700 - 8     # no room on either side: stays on screen
+    assert mon.place_beside((), (10, 20, 400, 300), 680, 600) == (422, 20)
+
+
+def test_dialogs_and_the_dashboard_stay_on_the_window_monitor():
+    x, y = mon.place_over((LEFT, RIGHT), MAIN_ON_RIGHT, 520, 260, drop=80)
+    assert x >= RIGHT.left + 8 and y == 380                   # would hang over onto the left monitor: pushed in
+    x, _y = mon.place_over((LEFT, RIGHT), MAIN_FAR_RIGHT, 520, 260, drop=80)
+    assert x + 520 <= RIGHT.right - 8
+    assert mon.place_over((), (100, 50, 400, 300), 200, 100, drop=10) == (200, 60)
+    x, y = mon.place_centered((LEFT, RIGHT), MAIN_ON_LEFT, 1196, 800)
+    assert LEFT.contains(x, y) and LEFT.contains(x + 1195, y + 799)
+    x, y = mon.place_centered((LEFT, RIGHT), MAIN_ON_RIGHT, 1196, 800)
+    assert RIGHT.contains(x, y) and RIGHT.contains(x + 1195, y + 799)
+    assert mon.place_centered((), MAIN_ON_RIGHT, 1196, 800) is None
+    tiny = mon.Monitor(0, 0, 1000, 600)
+    assert mon.place_centered((tiny,), (0, 0, 400, 300), 1196, 800) == (8, 8)      # too big: top-left stays visible
+
+
+def test_bubble_spot_follows_the_window_and_survives_an_unplugged_monitor():
+    import ui_bubble
+    assert ui_bubble.start_position(64, 1.0, (4000, 200), MAIN_ON_RIGHT, (LEFT, RIGHT)) == (4000, 200)
+    assert ui_bubble.start_position(64, 1.0, (4000, 200), MAIN_ON_LEFT, (LEFT,)) == (2560 - 64 - 36, 120)
+    assert ui_bubble.start_position(64, 1.0, (None, None), MAIN_ON_LEFT, (LEFT, RIGHT)) == (2560 - 64 - 36, 120)
+    assert ui_bubble.start_position(64, 1.0, (None, None), MAIN_ON_RIGHT, (LEFT, RIGHT)) == (5120 - 64 - 36, 120)
+    assert ui_bubble.default_position(64, 1.0, None, (LEFT, RIGHT)) == (5120 - 64 - 36, 120)
+    assert ui_bubble.default_position(64, 1.0, None, ()) == (80, 80)
+    assert mon.on_any((LEFT, RIGHT), 2500, 100, 64, 64) is False             # across the gap between monitors
