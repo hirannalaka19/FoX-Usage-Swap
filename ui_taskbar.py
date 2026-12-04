@@ -6,11 +6,15 @@ sits on top of that monitor's taskbar: a usage ring, the account's name and
 its limits. Click it to bring the app's window back, drag it sideways to move
 it along the taskbar, right-click for a menu.
 
+It stands in for the app's window while that is away in the tray: the app
+shows it when the window is hidden and hides it when the window is back.
+
 It takes the taskbar's own colour (read from the screen beside it), so it
 looks like a part of the taskbar whatever theme or taskbar program is in use.
-It never takes the keyboard focus, keeps itself above the taskbar (which
-comes to the front whenever it is clicked), and steps aside while something
-runs full screen on that monitor.
+It never takes the keyboard focus. On the taskbar it keeps itself above the
+taskbar (which comes to the front whenever it is clicked) and steps aside
+while something runs full screen on that monitor. Anywhere else it lies on
+the desktop, behind every other window, so it never covers a program.
 
 Some taskbars cannot be drawn over: a replacement taskbar such as
 DisplayFusion's runs with a Windows privilege (UIAccess) that keeps its
@@ -56,7 +60,7 @@ SAMPLE_REACH = 160           # px of taskbar read on each side of the strip
 LIGHT_FROM = 0.55            # taskbar brightness from which dark text is used
 GWL_EXSTYLE, GA_ROOT, GW_HWNDNEXT, GW_HWNDPREV = -20, 2, 2, 3
 WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE = 0x00000080, 0x08000000
-HWND_TOPMOST, SWP_KEEP = -1, 0x0001 | 0x0002 | 0x0010      # no size, no move, no activate
+HWND_TOPMOST, HWND_BOTTOM, SWP_KEEP = -1, 1, 0x0001 | 0x0002 | 0x0010      # no size, no move, no activate
 MAX_ABOVE = 60               # windows looked at above the strip before giving up
 MAX_WINDOWS = 400            # windows looked at when searching for a taskbar that stays in front
 BAR_SLACK = 8                # px a taskbar's window may reach outside the taskbar's strip
@@ -79,6 +83,7 @@ class StripView:
     pct: float | None                  # the limit that gates the account, for the ring
     parts: tuple[Part, ...]
     note: str                          # shown instead of the parts, e.g. "sign in again"
+    plan: str = ""                     # "Ultra", "Max", ... after the name
 
 
 @dataclass(frozen=True)
@@ -87,6 +92,7 @@ class Colors:
     bg: str
     text: str
     muted: str
+    accent: str                              # the plan's name
     track: str
     status: tuple[tuple[str, str], ...]      # (status, colour)
 
@@ -104,7 +110,7 @@ def colors_on(bg: str) -> Colors:
     """Light text on a dark taskbar, dark text on a light one."""
     palette = t.PALETTES["light" if brightness(bg) >= LIGHT_FROM else "dark"]
     status = tuple((name, palette[token]) for name, token in STATUS_TOKENS.items())
-    return Colors(bg=bg, text=palette["TEXT"], muted=t.mix(bg, palette["TEXT"], 0.62),
+    return Colors(bg=bg, text=palette["TEXT"], muted=t.mix(bg, palette["TEXT"], 0.62), accent=palette["BRAND"],
                   track=t.mix(bg, palette["TEXT"], 0.16), status=status)
 
 
@@ -211,9 +217,10 @@ def gap_after_drag(area: Area, x: int, width: int) -> int:
 class TaskbarStrip(tk.Toplevel):
     def __init__(self, root: tk.Misc, ui: t.Ui, *, on_click: Callable[[], None],
                  on_menu: Callable[[int, int], None], on_moved: Callable[[int], None], gap: int | None,
-                 top: bool = False) -> None:
+                 top: bool = False, wanted: bool = True) -> None:
         super().__init__(root)
         self.top = top                         # at the top of the screen instead of on the taskbar
+        self.wanted = wanted                   # False while the app's own window is on screen
         self.ui, self.on_click, self.on_menu, self.on_moved = ui, on_click, on_menu, on_moved
         self.gap = gap
         self.view: StripView | None = None
@@ -227,7 +234,6 @@ class TaskbarStrip(tk.Toplevel):
         self._job: str | None = None
         self.withdraw()
         self.overrideredirect(True)
-        self.attributes("-topmost", True)
         self.configure(bg=self.colors.bg)
         self.canvas = tk.Canvas(self, width=self.w, height=self.h, bg=self.colors.bg, highlightthickness=0, bd=0)
         self.canvas.pack()
@@ -308,13 +314,37 @@ class TaskbarStrip(tk.Toplevel):
             pass
         return False
 
-    def _stay_on_top(self) -> None:
-        if not self._covered():
-            return
+    def _keep_layer(self) -> None:
+        """On the taskbar: come back in front of it after it was clicked. Elsewhere: stay behind other windows."""
+        if self.spot != "bar" or self._covered():
+            self._layer()
+
+    def _layer(self) -> None:
+        """In front of everything on the taskbar; anywhere else on the desktop, behind every other window."""
+        on_bar = self.spot == "bar"
         try:
-            _user32().SetWindowPos(self._hwnd(), wt.HWND(HWND_TOPMOST), 0, 0, 0, 0, SWP_KEEP)
-        except (AttributeError, OSError):
+            self.attributes("-topmost", on_bar)
+            _user32().SetWindowPos(self._hwnd(), wt.HWND(HWND_TOPMOST if on_bar else HWND_BOTTOM), 0, 0, 0, 0, SWP_KEEP)
+        except (AttributeError, OSError, tk.TclError):
             pass
+
+    def _hidden(self) -> bool:
+        return self.area is None or self.view is None or not self.wanted or self._full_screen_app()
+
+    def _appear(self) -> None:
+        self.deiconify()
+        self.update_idletasks()          # Tk brings a window to the front as it maps it: do that first
+        self._layer()
+
+    def set_wanted(self, wanted: bool) -> None:
+        """The app's window went to the tray (True) or came back (False)."""
+        if wanted == self.wanted:
+            return
+        self.wanted = wanted
+        if self._hidden():
+            self.withdraw()
+        else:
+            self._appear()
 
     def _match_bar(self) -> bool:
         """Take the taskbar's colour again; True when it changed (theme switch, another taskbar)."""
@@ -368,19 +398,21 @@ class TaskbarStrip(tk.Toplevel):
     def _tick(self) -> None:
         if not self.winfo_exists():
             return
-        hidden = self.area is None or self.view is None or self._full_screen_app()
+        hidden = self._hidden()
         if self._press is None:
             before = (self.area, self.h, self.spot)
             self._locate()
             recolored = not hidden and self._match_bar()        # a full-screen app is not the taskbar
             if ((self.area, self.h, self.spot) != before or recolored) and self.view is not None:
                 self._draw(self.view)
+            if self.spot != before[2] and not hidden and self.state() != "withdrawn":
+                self._layer()
         if hidden:
             self.withdraw()
+        elif self.state() == "withdrawn":
+            self._appear()
         else:
-            if self.state() == "withdrawn":
-                self.deiconify()
-            self._stay_on_top()
+            self._keep_layer()
         self._job = self.after(TICK_MS, self._tick)
 
     def destroy(self) -> None:
@@ -396,13 +428,12 @@ class TaskbarStrip(tk.Toplevel):
         self.view = view
         self._match_bar()
         self._draw(view)
-        if self.area is not None and self.state() == "withdrawn" and not self._full_screen_app():
-            self.deiconify()
-            self._stay_on_top()
+        if self.state() == "withdrawn" and not self._hidden():
+            self._appear()
         return True
 
     def _draw(self, view: StripView) -> None:
-        """One line: usage ring, the account's name, then each limit. Large text when the taskbar has the room."""
+        """One line: usage ring, the account's name and plan, then each limit. Large text when there is room."""
         c, s, f, shapes, colors = self.canvas, self.ui.s, self.ui.fonts, self.ui.shapes, self.colors
         h = self.h
         large = h >= LARGE_FROM * s
@@ -410,10 +441,11 @@ class TaskbarStrip(tk.Toplevel):
         ring = h - (10 if large else 6) * s
         pad, gap = 10 * s, (12 if large else 8) * s
         text_x = pad + ring + gap
-        pieces = [(view.note, colors.muted)] if view.note else []
+        pieces = [(f"{view.plan}   ", colors.accent)] if view.plan else []
+        pieces += [(view.note, colors.muted)] if view.note else []
         for part in ([] if view.note else view.parts):
             pieces += [(f"{part.label} ", colors.muted), (f"{part.value}   ", colors.of(part.status))]
-        trailing = text_font.measure("   ") if view.parts and not view.note else 0
+        trailing = text_font.measure("   ") if pieces and pieces[-1][0].endswith("   ") else 0
         detail_w = sum(text_font.measure(text) for text, _color in pieces) - trailing
         name_w = name_font.measure(view.name)
         self.w = int(max(MIN_WIDTH * s, text_x + name_w + (gap + detail_w if pieces else 0) + pad))

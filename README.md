@@ -35,7 +35,7 @@ The accounts in these pictures are made up (`python tools/demo.py`).
 - One click (or one key) to switch the account Claude Code uses. Open chats follow on their next message.
 - Auto-switch: when the account in use fills up, the app moves to one that has room, also while it
   sits in the tray.
-- The account in use and its limits always in sight on your second monitor, where Windows shows no tray icons.
+- A strip with the account in use and its limits on your second monitor while the window is in the tray.
 - Usage on the taskbar button and in an optional floating bubble.
 - Windows notifications with buttons when a limit is nearly used up, a limit resets or a login is about to expire.
 - Sign-in for new and expired accounts, account backup and restore, folder-to-account mapping, usage history as CSV.
@@ -154,15 +154,18 @@ accounts and accounts with an expired login are never chosen.
 - **Tray icon**: the fox logo. Hover for all limits of the account in use, right-click for the menu
   (switch, auto-switch, bubble, pin on top, add account, settings, check for updates, quit). The
   icon can show the usage as a coloured number instead (Settings > Windows).
-- **Account strip**: Windows puts tray icons on the main monitor only. With this option (Settings >
-  Windows, off by default), the name of the account in use and its limits stay in sight on the
-  right-most monitor, in the taskbar's own colour and always in front. Click it to bring the window
-  back, drag it sideways to move it, right-click for a menu (open, switch to best, refresh,
-  settings, hide). It steps aside while something runs full screen.
-  - **Taskbar**: on that monitor's taskbar. A replacement taskbar that Windows keeps in front of
-    every other program (DisplayFusion's, for one) cannot be drawn on: there the strip sits as a
-    tab on the taskbar's top edge.
-  - **Top**: in the top right corner of the screen. The app's window opens right below it.
+- **Account strip**: stands in for the window while it is away. With this option (Settings >
+  Windows, off by default), hiding the window to the tray or minimizing it puts a strip on the
+  right-most monitor with the name and plan of the account in use and its limits, in the taskbar's
+  own colour. Windows shows tray icons on the main monitor only, so this keeps the numbers in sight
+  on the other one. Click the strip to bring the window back (the strip then goes away), drag it
+  sideways to move it, right-click for a menu (open, switch to best, refresh, settings, hide).
+  - **Top**: in the top right corner of the screen, where the window itself opens. It lies on the
+    desktop behind every other window, so it never covers a program.
+  - **Taskbar**: on that monitor's taskbar, in front of it, stepping aside while something runs
+    full screen. A replacement taskbar that Windows keeps in front of every other program
+    (DisplayFusion's, for one) cannot be drawn on: there the strip sits just above the taskbar,
+    behind other windows like the one at the top.
 
   ![Account strip](docs/img/taskbar-strip.png)
 - **Taskbar button**: the usage of the account in use as a progress bar.

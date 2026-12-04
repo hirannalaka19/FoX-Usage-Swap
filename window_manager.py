@@ -172,14 +172,6 @@ class WindowManager:
         self.normal = Geometry(width, geo.height, x, geo.y)
         self._apply(self.normal)
 
-    def move_to(self, x: int, y: int) -> None:
-        """Put the window somewhere else (not while it is stretched to full height) and remember the place."""
-        if self.docked is not None or self.normal is None:
-            return
-        self.normal = Geometry(self.normal.width, self.normal.height, x, y)
-        self._apply(self.normal)
-        self.on_normal_change(self.normal)
-
     def show(self) -> None:
         self.root.deiconify()
         self.root.lift()

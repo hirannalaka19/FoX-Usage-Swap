@@ -7,6 +7,7 @@ Claude Code is using and are refreshed together after every render.
 
 from __future__ import annotations
 
+import tkinter as tk
 from datetime import datetime, timezone
 
 import auto_rule
@@ -31,6 +32,8 @@ class SurfacesMixin:
         self.taskbar = sysint.TaskbarProgress() if self.services.system_features else None
         self.bubble: Bubble | None = None
         self.strip: TaskbarStrip | None = None
+        for sequence in ("<Map>", "<Unmap>"):                     # the strip stands in for a hidden window
+            self.root.bind(sequence, self._on_window_shown_or_hidden, add="+")
         if self.settings.bubble:
             self._open_bubble()
         if self.settings.strip != "off":
@@ -144,19 +147,17 @@ class SurfacesMixin:
     def _open_strip(self) -> None:
         self.strip = TaskbarStrip(self.root, self.ui, on_click=self.show_window, on_menu=self._strip_menu,
                                   on_moved=self._strip_moved, gap=self.settings.strip_gap,
-                                  top=self.settings.strip == "top")
+                                  top=self.settings.strip == "top", wanted=not self._window_visible())
         self._update_strip(datetime.now(timezone.utc))
-        self._clear_of_strip()
 
-    def _clear_of_strip(self) -> None:
-        """The strip at the top of the screen stays in front: a window under it moves down to just below it."""
-        rect = self.strip.rect() if self.strip is not None and self.strip.spot == "top" else None
-        geo = self.wm.normal
-        if rect is None or geo is None or self.wm.docked is not None:
-            return
-        left, top, right, bottom = rect
-        if geo.x < right and geo.x + geo.width > left and top <= geo.y < bottom:
-            self.wm.move_to(geo.x, bottom)
+    def _on_window_shown_or_hidden(self, event: tk.Event) -> None:
+        if event.widget is self.root:
+            self._sync_strip()
+
+    def _sync_strip(self) -> None:
+        """The strip is on screen only while the window is not: in the tray or minimized."""
+        if self.strip is not None and self.strip.winfo_exists():
+            self.strip.set_wanted(not self._window_visible())
 
     def _set_strip(self, place: str) -> None:
         """"off", "taskbar" or "top". Another place starts from that place's own default spot."""
@@ -174,20 +175,20 @@ class SurfacesMixin:
     def _strip_moved(self, gap: int) -> None:
         self.settings = self.settings.with_changes(strip_gap=gap)
         self._save_settings()
-        self._clear_of_strip()
 
     def _strip_view(self, now: datetime) -> StripView:
         active = self._active_account()
         if active is None:
             return StripView(t.APP_NAME, None, (), "no account in use")
         pct, _label = self._gauge(now)
+        plan = active.plan.label if active.plan is not None else ""
         if active.needs_relogin:
-            return StripView(active.name, None, (), "sign in again")
+            return StripView(active.name, None, (), "sign in again", plan)
         if active.status != "ok" or not active.windows:
-            return StripView(active.name, None, (), "usage not readable")
+            return StripView(active.name, None, (), "usage not readable", plan)
         parts = tuple(Part(w.label, f"{effective_pct(w, now):.0f}%", t.usage_status(effective_pct(w, now)))
                       for w in active.windows[:MAX_STRIP_PARTS])
-        return StripView(active.name, None if pct is None else float(round(pct)), parts, "")
+        return StripView(active.name, None if pct is None else float(round(pct)), parts, "", plan)
 
     def _update_strip(self, now: datetime) -> None:
         if self.strip is not None and self.strip.winfo_exists():
