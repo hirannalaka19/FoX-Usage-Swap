@@ -1,6 +1,6 @@
 """App version and where its releases live. `release.py` rewrites APP_VERSION."""
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 # GitHub redirects a renamed repository, so update checks keep working under the old name.
 GITHUB_REPO = "hirannalaka19/Tool-CSSWAP"
 RELEASE_ASSET = "FoXUsageSwap.exe"
