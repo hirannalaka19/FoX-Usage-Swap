@@ -183,11 +183,24 @@ def test_only_https_github_hosts_are_followed(url, allowed):
             handler.redirect_request(request, None, 302, "Found", {}, url)
 
 
-def test_a_release_must_come_from_this_repository():
+def test_a_release_must_come_from_the_same_github_account():
     import json
     body = json.dumps(release_json()).encode()
     assert su.fetch_latest("example/app", ASSET, opener=serving(body)) is not None
-    assert su.fetch_latest("someone/else", ASSET, opener=serving(body)) is None
+    assert su.fetch_latest("Example/renamed-since", ASSET, opener=serving(body)) is not None   # a renamed repo
+    assert su.fetch_latest("someone/app", ASSET, opener=serving(body)) is None
+
+
+@pytest.mark.parametrize("url", [
+    "https://github.com/example/app/archive/main.zip",
+    "https://github.com/example/releases/download/v1/app.exe",
+    "https://github.com/example/app/releases/download/",
+    "https://github.com/someone/app/releases/download/v1/x?u=/example/app/releases/download/",
+    "https://github.com.evil.example/example/app/releases/download/v1/app.exe",
+    "https://evil.example/https://github.com/example/app/releases/download/v1/app.exe",
+])
+def test_links_that_are_not_release_downloads_of_the_account_are_refused(url):
+    assert not su.from_owner(release(url=url), "example/app")
 
 
 # ---------- self update: swapping the exe ----------

@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -76,9 +77,17 @@ def parse_release(data: object, asset_name: str) -> Release | None:
                    str(data.get("html_url") or ""), str(data.get("body") or "")[:2000])
 
 
-def from_repo(release: Release, repo: str) -> bool:
-    """The .exe is a release download of this very repository."""
-    return release.url.startswith(f"https://github.com/{repo}/releases/download/")
+RELEASE_URL = re.compile(r"^https://github\.com/([A-Za-z0-9-]+)/[A-Za-z0-9._-]+/releases/download/[^?#]+$")
+
+
+def from_owner(release: Release, repo: str) -> bool:
+    """The .exe is a release download from the same GitHub account as `repo` ("owner/name").
+
+    Only the owner is compared: GitHub keeps answering under the old name after a repository is
+    renamed, but the download links it returns carry the new name.
+    """
+    match = RELEASE_URL.match(release.url)
+    return match is not None and match.group(1).lower() == repo.partition("/")[0].lower()
 
 
 def fetch_latest(repo: str, asset_name: str, opener: Callable = urllib.request.urlopen) -> Release | None:
@@ -90,7 +99,7 @@ def fetch_latest(repo: str, asset_name: str, opener: Callable = urllib.request.u
             release = parse_release(json.loads(response.read().decode("utf-8")), asset_name)
     except (OSError, ValueError):       # URLError and HTTPError are OSError
         return None
-    return release if release is not None and from_repo(release, repo) else None
+    return release if release is not None and from_owner(release, repo) else None
 
 
 def is_update(release: Release | None, current: str) -> bool:
