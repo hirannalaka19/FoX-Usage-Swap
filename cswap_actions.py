@@ -11,13 +11,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cswap_data import CREATE_NO_WINDOW, Account, CswapError, find_cswap
+from resources import resource_path
 
 CREATE_NEW_CONSOLE = 0x00000010
 SWITCH_TIMEOUT_S = 60
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 _VERSION_RE = re.compile(r"anthropic\.claude-code-(\d+(?:\.\d+)*)")
-SCRIPT_DIR = Path(__file__).resolve().parent
-LOGIN_SCRIPT = SCRIPT_DIR / "account_login.ps1"
+LOGIN_SCRIPT = resource_path("account_login.ps1")
 ALIAS_RE = re.compile(r"^[a-z0-9_.-]+$")
 MAX_ALIAS_LEN = 32
 
@@ -73,26 +73,33 @@ def normalize_alias(name: str) -> str:
 
 
 def build_login_command(
-    claude: str, cswap: str, *, mode: str, email: str | None = None,
-    alias: str | None = None, restore_number: int | None = None,
+    cswap: str, claude: str | None, *, number: int | None = None, label: str | None = None,
+    alias: str | None = None, browser: bool = False,
 ) -> list[str]:
-    if mode not in ("relogin", "add"):
-        raise CswapError(f"Unknown sign-in mode: {mode}")
-    if email is not None and not EMAIL_RE.match(email):
-        raise CswapError(f"Not a valid email address: {email!r}")
+    """Console command for `cswap login` (renew slot `number`, or add a new account).
+
+    `claude` is Claude Code's executable: its folder goes on PATH so cswap can
+    run `claude auth login` even when Claude Code is only inside VS Code.
+    """
     cmd = [
         "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
-        "-File", str(LOGIN_SCRIPT), "-Claude", claude, "-Cswap", cswap, "-Mode", mode,
+        "-File", str(LOGIN_SCRIPT), "-Cswap", cswap,
     ]
-    if email:
-        cmd += ["-Email", email]
+    if claude:
+        cmd += ["-ClaudeDir", str(Path(claude).parent)]
+    if number is not None:
+        if int(number) <= 0:
+            raise CswapError(f"Not a valid account slot: {number!r}")
+        cmd += ["-Number", str(int(number))]
+    if label:
+        cmd += ["-Label", "".join(ch for ch in label if ch.isalnum() or ch in "._@- ")[:60]]
     if alias:
         try:
             cmd += ["-Alias", normalize_alias(alias)]
         except ValueError as exc:
             raise CswapError(str(exc)) from exc
-    if restore_number:
-        cmd += ["-RestoreNumber", str(int(restore_number))]
+    if browser:
+        cmd.append("-Browser")
     return cmd
 
 
@@ -100,7 +107,7 @@ def _open_console(cmd: list[str]) -> subprocess.Popen:
     if not LOGIN_SCRIPT.exists():
         raise CswapError("account_login.ps1 is missing from the app folder.")
     try:
-        return subprocess.Popen(cmd, cwd=str(SCRIPT_DIR), creationflags=CREATE_NEW_CONSOLE)
+        return subprocess.Popen(cmd, cwd=str(Path.home()), creationflags=CREATE_NEW_CONSOLE)
     except OSError as exc:
         raise CswapError(f"Could not open the sign-in window: {exc}") from exc
 
@@ -112,18 +119,20 @@ def _require_claude() -> str:
     return claude
 
 
-def start_relogin(account: Account, active_number: int | None) -> subprocess.Popen:
-    """Console window that signs this account in again and saves it."""
-    restore = None if account.active or active_number == account.number else active_number
-    cmd = build_login_command(_require_claude(), find_cswap(), mode="relogin",
-                              email=account.email, restore_number=restore)
+def start_relogin(account: Account, browser: bool = False) -> subprocess.Popen:
+    """Console window that renews this account's stored login (`cswap login N`).
+
+    The account Claude Code is using stays signed in; nothing is switched.
+    `browser` opens the default browser instead of printing a link to paste a code from.
+    """
+    cmd = build_login_command(find_cswap(), _require_claude(), number=account.number, label=account.name,
+                              browser=browser)
     return _open_console(cmd)
 
 
-def start_add_account(alias: str | None, active_number: int | None) -> subprocess.Popen:
-    """Console window that signs in a new account and adds it to cswap."""
-    cmd = build_login_command(_require_claude(), find_cswap(), mode="add",
-                              alias=alias or None, restore_number=active_number)
+def start_add_account(alias: str | None, browser: bool = False) -> subprocess.Popen:
+    """Console window that signs in a new account and adds it (`cswap login`)."""
+    cmd = build_login_command(find_cswap(), _require_claude(), alias=alias or None, browser=browser)
     return _open_console(cmd)
 
 

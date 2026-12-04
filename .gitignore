@@ -4,5 +4,10 @@ __pycache__/
 .pytest_cache/
 .coverage
 
+# Build output (python build_exe.py)
+build/
+dist/
+*.spec
+
 # Machine-specific Windows shortcut (points at local paths)
 *.lnk

@@ -19,7 +19,7 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
-from cswap_data import Account, CswapSettings, Plan, Profile, Snapshot, parse_time
+from cswap_data import Account, CswapSettings, Profile, Snapshot, parse_time
 
 DEFAULT_THRESHOLD = 90.0
 _cache: dict[Path, tuple[float, object]] = {}
@@ -27,47 +27,12 @@ _cache: dict[Path, tuple[float, object]] = {}
 
 # ---------- plan / profile ----------
 
-def plan_from_oauth(oauth: object) -> Plan | None:
-    """Map a Claude Code `oauthAccount` profile to a display plan."""
-    if not isinstance(oauth, dict):
-        return None
-    org_type = str(oauth.get("organizationType") or "").lower()
-    tiers = " ".join(
-        str(oauth.get(k) or "").lower()
-        for k in ("userRateLimitTier", "organizationRateLimitTier", "rateLimitTier")
-    )
-    seat = str(oauth.get("seatTier") or "").lower()
-    if not org_type:
-        return None
-    if "max" in org_type:
-        if "20x" in tiers:
-            return Plan("Max 20x", "max")
-        if "5x" in tiers:
-            return Plan("Max 5x", "max")
-        return Plan("Max", "max")
-    if "pro" in org_type:
-        return Plan("Pro", "pro")
-    if "team" in org_type:
-        if "premium" in seat:
-            return Plan("Team Premium", "team")
-        if "standard" in seat:
-            return Plan("Team Standard", "team")
-        return Plan("Team", "team")
-    if "enterprise" in org_type:
-        return Plan("Enterprise", "enterprise")
-    if "free" in org_type:
-        return Plan("Free", "free")
-    label = org_type.removeprefix("claude_").replace("_", " ").strip().title()
-    return Plan(label, "other") if label else None
-
-
 def profile_from_oauth(oauth: object) -> Profile | None:
     if not isinstance(oauth, dict):
         return None
     role = oauth.get("organizationRole") or oauth.get("workspaceRole")
     extra = oauth.get("hasExtraUsageEnabled")
     return Profile(
-        plan=plan_from_oauth(oauth),
         role=str(role) if role else None,
         organization=str(oauth.get("organizationName") or "") or None,
         subscribed_since=parse_time(oauth.get("subscriptionCreatedAt")),
@@ -150,19 +115,40 @@ def settings_for_account(account: Account, root: Path, default_threshold: float,
     accounts = data.get("accounts") if isinstance(data, dict) else None
     record = accounts.get(str(account.number)) if isinstance(accounts, dict) else None
     record = record if isinstance(record, dict) else {}
-    threshold = record.get("threshold")
     priority = record.get("priority")
+    # Paused and the per-account threshold are part of cswap's JSON (documented);
+    # priority is not, so it still comes from cswap's own file.
+    threshold = account.cswap_threshold
+    if threshold is None and _is_number(record.get("threshold")):
+        threshold = float(record["threshold"])        # older cswap without the JSON field
     return CswapSettings(
         priority=int(priority) if _is_number(priority) else 0,
-        threshold=float(threshold) if _is_number(threshold) else default_threshold,
-        threshold_overridden=_is_number(threshold),
-        disabled=bool(record.get("disabled")),
+        threshold=threshold if threshold is not None else default_threshold,
+        threshold_overridden=threshold is not None,
+        disabled=account.cswap_disabled or record.get("disabled") is True,
         folders=folders.get(account.email.lower(), ()),
     )
 
 
 def _is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def format_notices(snapshot: Snapshot, root: Path) -> tuple[str, ...]:
+    """Warn when cswap's own files no longer look the way this app reads them."""
+    if not snapshot.accounts or not root.exists():
+        return ()
+    notices: list[str] = []
+    sequence = _read_json(root / "sequence.json")
+    slots = sequence.get("accounts") if isinstance(sequence, dict) else None
+    if not isinstance(slots, dict) or not any(str(a.number) in slots for a in snapshot.accounts):
+        notices.append("cswap's settings file has a new layout. Priority, threshold and pause may be wrong.")
+    configs = root / "configs"
+    saved = [configs / f".claude-config-{a.number}-{a.email}.json" for a in snapshot.accounts]
+    present = [p for p in saved if p.exists()]
+    if present and not any(read_oauth_account(p) for p in present):
+        notices.append("cswap's saved profiles have a new layout. Role and organization may be missing.")
+    return tuple(notices)
 
 
 def enrich(snapshot: Snapshot, home: Path | None = None) -> Snapshot:
@@ -175,4 +161,5 @@ def enrich(snapshot: Snapshot, home: Path | None = None) -> Snapshot:
                 settings=settings_for_account(a, root, default, folders))
         for a in snapshot.accounts
     )
-    return replace(snapshot, accounts=accounts)
+    notices = (*snapshot.notices, *format_notices(snapshot, root))
+    return replace(snapshot, accounts=accounts, notices=notices)

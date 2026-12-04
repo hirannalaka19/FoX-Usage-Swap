@@ -1,4 +1,4 @@
-"""Draw the FoX CSwap Usage logo (geometric fox + usage gauge badge).
+"""Draw the FoX Usage Swap logo (geometric fox + usage gauge badge).
 
 Writes fox_cswap.ico (app/shortcut icon) and fox_cswap.png (256 px, used in
 the app header). Run:  python make_logo.py

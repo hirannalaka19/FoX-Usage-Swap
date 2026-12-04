@@ -1,4 +1,4 @@
-"""Write unexpected errors to app.log in the FoXCSwapUsage folder under APPDATA.
+"""Write unexpected errors to app.log in the FoXUsageSwap folder under APPDATA.
 
 The app runs under pythonw (no console), so an error inside a Tk callback or a
 worker thread would otherwise vanish without a trace.
@@ -18,7 +18,7 @@ MAX_LOG_BYTES = 256 * 1024
 
 def log_path() -> Path:
     base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-    return Path(base) / "FoXCSwapUsage" / "app.log"
+    return Path(base) / "FoXUsageSwap" / "app.log"
 
 
 def write(text: str, path: Path | None = None) -> None:
