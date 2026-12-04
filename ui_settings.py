@@ -63,10 +63,13 @@ SECTIONS: tuple[tuple[str, tuple[Option, ...]], ...] = (
     )),
     ("Windows", (
         Option("autostart", "Start with Windows", "Opens hidden in the tray when you sign in"),
-        Option("close_to_tray", "Keep running when closed", "Closing the window hides it to the tray"),
+        Option("on_close", "When the window is closed", "Tray: keeps running in the background",
+               (("ask", "Ask"), ("tray", "Tray"), ("quit", "Quit"))),
         Option("hotkey_enabled", "Global hotkeys", f"{HOTKEY_TEXT} show or hide · {HOTKEY_BEST_TEXT} switch to best"),
         Option("taskbar_progress", "Usage on the taskbar button", "5-hour usage as a progress bar"),
-        Option("tray_number", "Usage number in the tray icon", "Instead of the fox with a coloured dot"),
+        Option("tray_number", "Usage number in the tray icon", "Off: just the fox logo"),
+        Option("strip", "Account strip", "Name and limits on the right-most monitor",
+               (("off", "Off"), ("taskbar", "Taskbar"), ("top", "Top"))),
         Option("bubble", "Floating bubble", "A small always-on-top usage ring"),
     )),
     ("Alerts", (
@@ -207,7 +210,7 @@ class SettingsDialog(tk.Toplevel):
     def _draw_option(self, option: Option, state: SettingsState, pad: float, y: float) -> None:
         c, s, f, ui = self.canvas, self.ui.s, self.ui.fonts, self.ui
         cy = y + ROW_H * s / 2
-        disabled = option.key == "close_to_tray" and not state.has_tray
+        disabled = option.key == "on_close" and not state.has_tray
         c.create_text(pad, cy - 9 * s, text=option.label, anchor="w", fill=t.FAINT if disabled else t.TEXT, font=f.strong)
         caption = "Needs the tray icon (pystray is not installed)" if disabled else option.caption
         value = self._value(state, option.key)

@@ -31,9 +31,23 @@ class _MonitorInfo(ctypes.Structure):
     _fields_ = [("cbSize", wt.DWORD), ("rcMonitor", wt.RECT), ("rcWork", wt.RECT), ("dwFlags", wt.DWORD)]
 
 
-def list_monitors() -> tuple[Monitor, ...]:
-    """Work areas of all monitors, in the process's DPI coordinate space."""
-    found: list[Monitor] = []
+@dataclass(frozen=True)
+class Display:
+    """One screen: its work area (what windows may use) and its full bounds (taskbar included)."""
+    work: Monitor
+    left: int
+    top: int
+    right: int
+    bottom: int
+
+    @property
+    def bounds(self) -> tuple[int, int, int, int]:
+        return self.left, self.top, self.right, self.bottom
+
+
+def list_displays() -> tuple[Display, ...]:
+    """Every screen with its work area and full bounds, in the process's DPI coordinate space."""
+    found: list[Display] = []
     try:
         user32 = ctypes.windll.user32
         callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HMONITOR, wt.HDC, ctypes.POINTER(wt.RECT), wt.LPARAM)
@@ -42,14 +56,44 @@ def list_monitors() -> tuple[Monitor, ...]:
             info = _MonitorInfo()
             info.cbSize = ctypes.sizeof(_MonitorInfo)
             if user32.GetMonitorInfoW(handle, ctypes.byref(info)):
-                r = info.rcWork
-                found.append(Monitor(r.left, r.top, r.right, r.bottom, bool(info.dwFlags & 1)))
+                r, full = info.rcWork, info.rcMonitor
+                work = Monitor(r.left, r.top, r.right, r.bottom, bool(info.dwFlags & 1))
+                found.append(Display(work, full.left, full.top, full.right, full.bottom))
             return True
 
         user32.EnumDisplayMonitors(None, None, callback_type(collect), 0)
     except (AttributeError, OSError):
         return ()
     return tuple(found)
+
+
+def list_monitors() -> tuple[Monitor, ...]:
+    """Work areas of all monitors, in the process's DPI coordinate space."""
+    return tuple(display.work for display in list_displays())
+
+
+def rightmost_display(displays: tuple[Display, ...]) -> Display | None:
+    return max(displays, key=lambda d: (d.left, -d.top), default=None)
+
+
+def taskbar_area(display: Display) -> tuple[int, int, int, int] | None:
+    """The strip the taskbar takes on this screen (left, top, right, bottom); None when it is hidden.
+
+    It is the part of the screen that is not work area, on whichever edge the taskbar sits.
+    """
+    w = display.work
+    strips = (
+        (display.left, w.bottom, display.right, display.bottom),      # bottom (the usual place)
+        (display.left, display.top, display.right, w.top),            # top
+        (display.left, display.top, w.left, display.bottom),          # left
+        (w.right, display.top, display.right, display.bottom),        # right
+    )
+    return next((strip for strip in strips if strip[2] - strip[0] > 0 and strip[3] - strip[1] > 0), None)
+
+
+def covers(rect: tuple[int, int, int, int], bounds: tuple[int, int, int, int]) -> bool:
+    """`rect` fills the whole screen `bounds` (a full-screen video or game)."""
+    return rect[0] <= bounds[0] and rect[1] <= bounds[1] and rect[2] >= bounds[2] and rect[3] >= bounds[3]
 
 
 def rightmost(monitors: tuple[Monitor, ...]) -> Monitor | None:
@@ -140,15 +184,6 @@ def place_over(monitors: tuple[Monitor, ...], anchor: Rect, width: int, height: 
     x, y = ax + (aw - width) // 2, ay + drop
     m = monitor_of(monitors, anchor)
     return (x, max(0, y)) if m is None else clamp_to(m, x, y, width, height, margin)
-
-
-def place_centered(monitors: tuple[Monitor, ...], anchor: Rect, width: int, height: int,
-                   margin: int = 8) -> tuple[int, int] | None:
-    """A large window in the middle (a little above it) of the anchor's monitor."""
-    m = monitor_of(monitors, anchor)
-    if m is None:
-        return None
-    return clamp_to(m, m.left + (m.width - width) // 2, m.top + (m.height - height) // 3, width, height, margin)
 
 
 def on_any(monitors: tuple[Monitor, ...], x: int, y: int, width: int, height: int) -> bool:

@@ -1,5 +1,5 @@
-"""Tests for the newer parts of the window: focus view, shortcuts, folders, backup, dashboard,
-bubble, quiet hours, notification links and the app's own update."""
+"""Tests for the newer parts of the window: focus view, shortcuts, folders, backup,
+bubble, taskbar strip, closing, quiet hours, notification links and the app's own update."""
 
 import sys
 import time
@@ -22,6 +22,7 @@ from cswap_data import Plan  # noqa: E402
 from self_update import Release, UpdateError  # noqa: E402
 from tray import TrayState  # noqa: E402
 from ui_card import AccountCard  # noqa: E402
+from ui_widgets import PopupMenu  # noqa: E402
 from version import APP_VERSION  # noqa: E402
 
 make_app = base.make_app            # the same window fixture as the main window tests
@@ -178,42 +179,6 @@ def test_history_export_writes_a_csv(make_app, monkeypatch, tmp_path):
     assert "Could not save the file" in toast_text(app)
 
 
-# ---------- dashboard ----------
-
-def test_dashboard_follows_the_account_in_use(make_app):
-    app = make_app()
-    app.open_dashboard()
-    first = app.dashboard
-    assert first.model.active.name == "personal" and len(first.model.accounts) == 3
-    assert first.model.best.name == "work" and first.model.range_days == 7 and app._surface_open()
-    app.open_dashboard()
-    assert app.dashboard is first                                   # a second open reuses the window
-    first.actions.set_range(30)
-    assert app.settings.history_range == 30 and first.model.range_days == 30
-    first.actions.toggle_auto()
-    assert first.model.auto_on == app.settings.auto_switch
-    app.data["snap"] = base.snapshot(acct(2, "personal", five=40), acct(3, "work", active=True, five=5))
-    app.refresh()
-    pump(app, lambda: first.model.active.name == "work")
-    first._close()
-    assert app.dashboard is None and not app._surface_open() and not app.errors
-
-
-def test_dashboard_is_rebuilt_with_the_theme(make_app):
-    app = make_app()
-    app.open_dashboard()
-    old = app.dashboard
-    app.apply_setting("theme", "light")
-    assert app.dashboard is not old and app.dashboard.model.theme == "light" and not old.winfo_exists()
-    app.apply_setting("theme", "dark")
-
-
-def test_dashboard_without_an_account_in_use(make_app):
-    app = make_app(acct(2, "a", five=10), acct(3, "b", five=20))
-    app.open_dashboard()
-    assert app.dashboard.model.active is None and app.dashboard.model.series == () and not app.errors
-
-
 # ---------- bubble, tray number, taskbar ----------
 
 def test_bubble_shows_the_gating_limit_and_remembers_its_place(make_app):
@@ -249,15 +214,132 @@ class FakeTray:
         pass
 
 
-def test_tray_state_carries_the_usage_number(make_app):
+def test_tray_shows_the_logo_unless_the_number_is_asked_for(make_app):
     app = make_app()
     app.tray, app.has_tray = FakeTray(), True
     app._update_tray()
     state = app.tray.states[-1]
-    assert isinstance(state, TrayState) and (state.number, state.status, state.best) == ("40", "ok", "work")
+    assert isinstance(state, TrayState) and (state.number, state.status, state.best) == (None, "ok", "work")
     assert "personal" in state.tooltip and [a.number for a in state.accounts] == [2, 3, 4]
-    app.apply_setting("tray_number", False)
-    assert app.tray.states[-1].number is None
+    app.apply_setting("tray_number", True)                          # the logo is the default; the number is a choice
+    assert app.tray.states[-1].number == "40"
+
+
+# ---------- the account on the second monitor's taskbar ----------
+
+def test_strip_shows_the_account_in_use_and_its_limits(make_app):
+    app = make_app()
+    assert app.strip is None and not app._surface_open()            # off until it is asked for
+    app._set_strip("taskbar")
+    view = app.strip.view
+    assert app.settings.strip == "taskbar" and app._surface_open() and not app.strip.top
+    assert (view.name, view.pct, view.note) == ("personal", 40.0, "")
+    assert [(p.label, p.value, p.status) for p in view.parts][0] == ("5h", "40%", "ok")
+    app.data["snap"] = base.snapshot(acct(2, "personal", five=40), acct(3, "work", active=True, five=96))
+    app.refresh()
+    pump(app, lambda: app.strip.view.name == "work")                # follows a switch
+    assert app.strip.view.pct == 96.0 and app.strip.view.parts[0].status == "bad"
+    app._strip_moved(420)
+    assert app.settings.strip_gap == 420
+    old = app.strip
+    app.apply_setting("zoom", 1.15)
+    assert app.strip is not old and not old.winfo_exists() and app.strip.gap == 420      # rebuilt at the new size
+    assert app.strip.view.name == "work"
+    app.apply_setting("strip", "top")                               # moved to the top of the screen
+    assert app.strip.top and app.strip.spot == "top" and app.settings.strip_gap is None
+    assert app.strip.view.name == "work" and app.strip.rect()[1] == app.strip.area[1]
+    assert app.strip.rect()[2] == app.strip.area[2]                 # in the very corner
+    app.apply_setting("strip", "off")
+    assert app.strip is None and app.settings.strip == "off" and not app.errors
+
+
+def test_strip_says_why_there_are_no_numbers(make_app):
+    app = make_app(acct(2, "personal", active=True, status="unavailable", five=40), acct(3, "work"))
+    app._set_strip("taskbar")
+    assert (app.strip.view.name, app.strip.view.pct, app.strip.view.note) == ("personal", None, "usage not readable")
+    app.data["snap"] = base.snapshot(acct(2, "a", five=10), acct(3, "b", five=20))
+    app.refresh()
+    pump(app, lambda: app.strip.view.note == "no account in use")
+    assert app.strip.view.name == t.APP_NAME and app.strip.view.parts == ()
+
+
+def test_clicking_the_strip_brings_the_window_back(make_app):
+    app = make_app()
+    app._set_strip("taskbar")
+    app.root.withdraw()
+    app.strip.on_click()
+    assert app._window_visible()
+    app.strip.on_click()                                            # already open: it stays open
+    assert app._window_visible()
+    app.strip.on_menu(100, 100)
+    menu = [w for w in app.root.winfo_children() if isinstance(w, PopupMenu)][-1]
+    labels = [item.text for item in menu.items]
+    assert labels[0].startswith("Open") and "Switch to best (work)" in labels and labels[-1] == "Hide this strip"
+    menu.close()
+    assert not app.errors
+
+
+def test_the_window_moves_out_from_under_the_strip_at_the_top(make_app):
+    app = make_app()
+    app._set_strip("top")
+    left, top, right, bottom = app.strip.rect()
+    app.wm.move_to(right - app.wm.normal.width, top)                # the window in the same corner
+    app.root.withdraw()
+    app.strip.on_click()
+    assert app._window_visible() and app.wm.normal.y == bottom      # comes back just below the strip
+    assert (app.settings.x, app.settings.y) == (app.wm.normal.x, bottom)
+    app.wm.move_to(left - app.wm.normal.width - 50, top)            # beside the strip: left alone
+    app.show_window()
+    assert app.wm.normal.y == top and not app.errors
+
+
+# ---------- closing the window ----------
+
+def test_closing_asks_whether_to_stay_in_the_tray_or_quit(make_app):
+    app = make_app()
+    app.tray, app.has_tray = FakeTray(), True
+    app.root.deiconify()
+    app._on_close()
+    text = dialog_text(dialogs(app)[-1])
+    assert "Close" in text and "Go to the tray" in text and "Quit" in text and app._window_visible()
+    close_dialogs(app)                                              # Escape: nothing happens
+    assert app._window_visible() and not app.closing
+    app._on_close()
+    confirm(app)                                                    # "Go to the tray"
+    assert not app._window_visible() and not app.closing and app.tray.messages == []
+    app.root.deiconify()
+    app._on_close()
+    dialogs(app)[-1]._other(app.quit)                               # "Quit"
+    assert app.closing
+
+
+def test_closing_follows_the_setting_without_asking(make_app):
+    app = make_app()
+    app.tray, app.has_tray = FakeTray(), True
+    app.apply_setting("on_close", "tray")
+    app.root.deiconify()
+    app._on_close()
+    assert not app._window_visible() and dialogs(app) == [] and not app.closing
+    assert len(app.tray.messages) == 1                              # told once where it went
+    app.root.deiconify()
+    app._on_close()
+    assert len(app.tray.messages) == 1
+    app.apply_setting("on_close", "quit")
+    app.root.deiconify()
+    app._on_close()
+    assert app.closing
+
+
+def test_the_close_question_names_the_strip_when_the_account_is_shown_there(make_app):
+    app = make_app()
+    app.tray, app.has_tray = FakeTray(), True
+    app._on_close()
+    assert "fox icon" in dialog_text(dialogs(app)[-1])
+    close_dialogs(app)
+    app._set_strip("taskbar")
+    app._on_close()
+    assert "in its strip" in dialog_text(dialogs(app)[-1])
+    close_dialogs(app)
 
 
 class FakeTaskbar:
@@ -336,8 +418,9 @@ def test_links_from_notification_buttons_are_carried_out(make_app, monkeypatch):
     assert base.next_result(app)[0] is True and calls == [3] and dialogs(app) == []
     app.handle_request(toasts.link("switch", 99, key=app.link_key))  # an account that is gone
     assert calls == [3]
-    app.handle_request("foxusageswap://dashboard")
-    assert app._dashboard_open()
+    app.root.withdraw()
+    app.handle_request("foxusageswap://dashboard")                  # a link from an older version: just the window
+    assert app._window_visible()
     app.root.withdraw()
     app.handle_request("show")
     assert app._window_visible()
@@ -388,8 +471,9 @@ def test_a_link_that_arrives_before_the_accounts_waits_for_them(make_app, monkey
     snap, app.snapshot = app.snapshot, None                         # as right after a cold start
     app.handle_request(toasts.link("switch", 3, key=app.link_key))
     assert calls == [] and app.pending_request is not None
-    app.handle_request("foxusageswap://dashboard")                  # harmless ones need no accounts
-    assert app._dashboard_open()
+    app.root.withdraw()
+    app.handle_request("foxusageswap://show")                       # harmless ones need no accounts
+    assert app._window_visible()
     app.snapshot = snap
     app.refresh()
     pump(app, lambda: calls == [3])
@@ -398,7 +482,7 @@ def test_a_link_that_arrives_before_the_accounts_waits_for_them(make_app, monkey
 
 def test_quit_request_closes_the_app(make_app):
     app = make_app()
-    app.open_dashboard()
+    app._set_strip("taskbar")
     app.handle_request("quit")
     assert app.closing
 
@@ -415,8 +499,8 @@ def test_requests_are_picked_up_by_the_poll_loop(make_app):
     instance = FakeInstance("show")
     app = make_app(single_instance=instance)
     assert instance.requests == [] and not app._window_visible()    # a stale note from an earlier run is dropped
-    instance.requests.append("foxusageswap://dashboard")
-    pump(app, lambda: app._dashboard_open())
+    instance.requests.append("foxusageswap://show")
+    pump(app, lambda: app._window_visible())
 
 
 # ---------- the app's own update ----------
@@ -594,7 +678,7 @@ def test_tray_check_for_updates_checks_cswap_and_the_app(make_app):
 
 # ---------- plan badges ----------
 
-@pytest.mark.parametrize("kind,label", [("free", "Free"), ("pro", "Pro"), ("max", "Max 20x"), ("ultra", "Ultra"),
+@pytest.mark.parametrize("kind,label", [("free", "Free"), ("pro", "Pro"), ("max", "Max"), ("ultra", "Ultra"),
                                         ("team", "Team"), ("enterprise", "Enterprise"), ("lapsed", "Expired"),
                                         ("other", "Custom")])
 def test_every_plan_badge_draws_an_icon_and_its_name(make_app, kind, label):

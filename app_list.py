@@ -184,7 +184,7 @@ class ListMixin:
 
     def _on_wheel(self, event: tk.Event) -> None:
         if event.widget.winfo_toplevel() is not self.root:
-            return                      # the wheel belongs to another window (dashboard, settings)
+            return                      # the wheel belongs to another window (settings, a dialog)
         if self.inner.winfo_height() > self.body.winfo_height():
             self.body.yview_scroll(int(-event.delta / 120), "units")
 
@@ -268,7 +268,6 @@ class ListMixin:
         r.bind("<Control-f>", lambda _e: self.search_entry.focus_set())
         r.bind("<Control-l>", lambda _e: self._toggle_view())
         r.bind("<Control-b>", lambda _e: self._switch_to_best())
-        r.bind("<Control-d>", lambda _e: self.open_dashboard())
         for n in range(1, MAX_KEY_ACCOUNTS + 1):
             r.bind(f"<Control-Key-{n}>", lambda _e, index=n - 1: self._switch_by_index(index))
 

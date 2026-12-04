@@ -24,6 +24,7 @@ import monitors as mon
 
 _GEOMETRY = re.compile(r"^(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)$")
 EDGE_GAP = 24
+CORNER_INSET = 8      # Windows 11 draws a window this much inside its frame: makes up for it at the screen's edge
 FRAME_ALLOWANCE = 48  # title bar + borders, logical px (Tk heights exclude them)
 STARTUP_GUARD_S = 4.0
 
@@ -70,7 +71,7 @@ def max_client_height(monitor: mon.Monitor, scale: float) -> int:
 
 def initial_geometry(monitors: tuple[mon.Monitor, ...], width: int, height: int,
                      saved_x: int | None, saved_y: int | None, scale: float) -> Geometry:
-    """Where to open: remembered spot on the right monitor, else its corner."""
+    """Where to open: remembered spot on the right monitor, else the very top right corner of it."""
     right = mon.rightmost(monitors)
     if right is None:
         return Geometry(width, height, int(EDGE_GAP * scale), int(EDGE_GAP * scale))
@@ -79,9 +80,7 @@ def initial_geometry(monitors: tuple[mon.Monitor, ...], width: int, height: int,
     if saved_x is not None and saved_y is not None and mon.fits_on(right, saved_x, saved_y, width):
         y = min(saved_y, bottom - height)
         return Geometry(width, height, saved_x, max(right.top, y))
-    x = right.right - width - int(EDGE_GAP * scale)
-    y = max(right.top + int(EDGE_GAP * scale), bottom - height)
-    return Geometry(width, height, x, y)
+    return Geometry(width, height, right.right - width - int(CORNER_INSET * scale), right.top)
 
 
 @dataclass(frozen=True)
@@ -172,6 +171,14 @@ class WindowManager:
             x = max(here.left, min(x, here.right - width))
         self.normal = Geometry(width, geo.height, x, geo.y)
         self._apply(self.normal)
+
+    def move_to(self, x: int, y: int) -> None:
+        """Put the window somewhere else (not while it is stretched to full height) and remember the place."""
+        if self.docked is not None or self.normal is None:
+            return
+        self.normal = Geometry(self.normal.width, self.normal.height, x, y)
+        self._apply(self.normal)
+        self.on_normal_change(self.normal)
 
     def show(self) -> None:
         self.root.deiconify()

@@ -32,11 +32,11 @@ SAMPLE_EVERY_MIN = 30
 
 # name, plan label, active, 5h %, 7d %, model %, login expires in (days), organization
 ACCOUNTS = (
-    ("studio", "Max 5x", True, 61.0, 44.0, 38.0, 26.0, "Example Studio"),
+    ("studio", "Max", True, 61.0, 44.0, 38.0, 26.0, "Example Studio"),
     ("personal", "Pro", False, 12.0, 23.0, None, 19.0, ""),
-    ("work", "Max 20x", False, 88.0, 71.0, 52.0, 11.0, "Example Works"),
-    ("team", "Team Standard", False, 97.0, 60.0, None, 23.0, "Example Team"),
-    ("client", "Pro", False, 5.0, 9.0, None, 2.0, ""),
+    ("work", "Ultra", False, 88.0, 71.0, 52.0, 11.0, "Example Works"),
+    ("team", "Max", False, 97.0, 60.0, None, 23.0, "Example Team"),
+    ("client", "Free", False, 5.0, 9.0, None, 2.0, ""),
 )
 
 

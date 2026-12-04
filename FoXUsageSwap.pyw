@@ -7,7 +7,7 @@ Run without a console:  pythonw FoXUsageSwap.pyw   (add --tray to start hidden)
     --uninstall   remove the shortcuts, registry entries and the installed copy
                   (add --purge to also delete the settings and usage history)
 
-Keys: F5 refresh, Ctrl+L show all / only the account in use, Ctrl+D dashboard,
+Keys: F5 refresh, Ctrl+L show all / only the account in use,
 Ctrl+1..9 switch account, Ctrl+B switch to the best one, Ctrl+T always on top,
 Ctrl+F search.
 Opens on the right monitor; maximize stretches it to full height in place.

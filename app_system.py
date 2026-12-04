@@ -25,6 +25,7 @@ from error_log import log_exception
 from resources import is_frozen, launch_command, resource_path
 from tray import TrayIcon
 from ui_settings import SettingsDialog, SettingsState
+from ui_widgets import ConfirmDialog
 from version import APP_VERSION
 
 REBUILD_KEYS = ("theme", "zoom")
@@ -91,6 +92,7 @@ class SystemMixin:
 
     def show_window(self) -> None:
         was_hidden = not self._window_visible()
+        self._clear_of_strip()
         self.wm.show()
         if was_hidden:
             self._taskbar_reset()
@@ -110,11 +112,27 @@ class SystemMixin:
             self.root.withdraw()
 
     def _on_close(self) -> None:
-        if not (self.has_tray and self.settings.close_to_tray):
+        choice = self.settings.on_close if self.has_tray else "quit"
+        if choice == "quit":
             self.quit()
-            return
+        elif choice == "tray":
+            self._hide_to_tray()
+        else:
+            self._ask_close()
+
+    def _ask_close(self) -> None:
+        """The close button: keep running in the tray, or quit."""
+        where = ("the account in use stays on screen in its strip: click it to bring this window back"
+                 if self.settings.strip != "off" else "click the fox icon there to bring this window back")
+        ConfirmDialog(self.root, self.ui, title=f"Close {t.APP_NAME}?",
+                      body=f"Keep it running in the tray? Then {where}.\n\n"
+                           "Settings > Windows can stop this question.",
+                      confirm="Go to the tray", on_confirm=lambda _value: self._hide_to_tray(hint=False),
+                      other=("Quit", self.quit))
+
+    def _hide_to_tray(self, hint: bool = True) -> None:
         self.root.withdraw()
-        if not self.settings.tray_hint_shown:
+        if hint and not self.settings.tray_hint_shown:
             self.tray.notify("Still running in the tray. Right-click the fox icon to quit.")
             self.settings = self.settings.with_changes(tray_hint_shown=True)
             self._save_settings()
@@ -225,6 +243,7 @@ class SystemMixin:
             "hotkey_enabled": lambda v: self._set_hotkey(bool(v)),
             "auto_switch": lambda v: self._set_auto_switch(bool(v)),
             "bubble": lambda v: self._set_bubble(bool(v)),
+            "strip": lambda v: self._set_strip(str(v)),
             "main_email": lambda v: self._set_main(v if isinstance(v, str) else None),
         }
 
@@ -345,7 +364,6 @@ class SystemMixin:
         return {
             "toggle": self._toggle_window,
             "show": self.show_window,
-            "dashboard": self.open_dashboard,
             "refresh": self.refresh,
             "best": self._switch_to_best,
             "auto": lambda: self._set_auto_switch(not self.settings.auto_switch),

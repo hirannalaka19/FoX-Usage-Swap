@@ -61,7 +61,7 @@ class Spend:
 
 @dataclass(frozen=True)
 class Plan:
-    label: str   # "Pro", "Max 5x", "Ultra", "Team Standard", ...
+    label: str   # "Free", "Pro", "Max", "Ultra", "Team", ...
     kind: str    # "pro" | "max" | "ultra" | "team" | "enterprise" | "free" | "lapsed" | "other"
 
 
@@ -231,6 +231,21 @@ PLAN_KINDS = (("ultra", "ultra"), ("max", "max"), ("pro", "pro"), ("team", "team
               ("enterprise", "enterprise"), ("free", "free"))
 
 
+MULTIPLIER = re.compile(r"\s*\b(\d+)\s*x\b", re.IGNORECASE)
+ULTRA_FROM = 20                        # "Max 20x" is the plan Claude calls Ultra
+ULTRA_TIER = "max_20x"
+
+
+def plan_name(label: str, tier: object = None) -> str:
+    """The plan as Claude names it: Free, Pro, Max or Ultra, without a usage multiplier such as "5x" or "20x"."""
+    match = MULTIPLIER.search(label)
+    is_max = "max" in label.lower()
+    if is_max and ((match is not None and int(match.group(1)) >= ULTRA_FROM)
+                   or (isinstance(tier, str) and tier.lower().endswith(ULTRA_TIER))):
+        return "Ultra"
+    return MULTIPLIER.sub("", label).strip() or label
+
+
 def parse_plan(raw: object) -> Plan | None:
     """cswap's `plan` row field: {"label": "Ultra", "expired": false, ...}."""
     if not isinstance(raw, dict):
@@ -238,7 +253,7 @@ def parse_plan(raw: object) -> Plan | None:
     label = raw.get("label")
     if not isinstance(label, str) or not label.strip():
         return None
-    label = " ".join(label.split())[:24]
+    label = plan_name(" ".join(label.split())[:24], raw.get("tier"))
     if raw.get("expired") is True:
         return Plan("Free (lapsed)", "lapsed")       # the subscription ended
     lower = label.lower()

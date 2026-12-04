@@ -71,19 +71,13 @@ def number_icon(text: str, status: str) -> Image.Image:
 
 
 def make_icon_image(logo_path: Path, status: str, number: str | None = None) -> Image.Image:
-    """Usage number when there is one; else the logo with a status dot in the corner."""
+    """The plain logo; or, when asked for, the usage number in the status colour."""
     if number:
         return number_icon(number, status)
     try:
-        base = Image.open(logo_path).convert("RGBA").resize((ICON_SIZE, ICON_SIZE), Image.LANCZOS)
+        return Image.open(logo_path).convert("RGBA").resize((ICON_SIZE, ICON_SIZE), Image.LANCZOS)
     except OSError:
-        base = Image.new("RGBA", (ICON_SIZE, ICON_SIZE), (242, 107, 29, 255))
-    draw = ImageDraw.Draw(base)
-    color = STATUS_COLORS.get(status, STATUS_COLORS["idle"])
-    r, cx, cy = 13, ICON_SIZE - 14, 14
-    draw.ellipse((cx - r - 3, cy - r - 3, cx + r + 3, cy + r + 3), fill=(16, 18, 24, 255))
-    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=color + (255,))
-    return base
+        return Image.new("RGBA", (ICON_SIZE, ICON_SIZE), (242, 107, 29, 255))
 
 
 class TrayIcon:
@@ -111,7 +105,6 @@ class TrayIcon:
     def _menu_items(self):
         items = [
             pystray.MenuItem("Show / hide", self._send("toggle"), default=True),
-            pystray.MenuItem("Dashboard", self._send("dashboard")),
             pystray.MenuItem("Refresh now", self._send("refresh")),
             pystray.Menu.SEPARATOR,
         ]
