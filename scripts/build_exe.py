@@ -1,7 +1,7 @@
 """Build dist/FoXUsageSwap.exe: one file, no console, no Python needed to run it.
 
-    python build_exe.py              build only
-    python build_exe.py --install    build, copy to your user Programs folder, create
+    python scripts/build_exe.py              build only
+    python scripts/build_exe.py --install    build, copy to your user Programs folder, create
                                      Desktop + Start Menu shortcuts and the
                                      "Installed apps" entry
 
@@ -17,14 +17,19 @@ import subprocess
 import sys
 from pathlib import Path
 
-import installer
-from version import APP_VERSION
+ROOT = Path(__file__).resolve().parents[1]
+SRC, ASSETS = ROOT / "src", ROOT / "assets"
+sys.path.insert(0, str(SRC))
 
-ROOT = Path(__file__).resolve().parent
+import installer  # noqa: E402
+from version import APP_VERSION  # noqa: E402
+
 NAME = "FoXUsageSwap"
 TITLE = "FoX Usage Swap"
-DATA_FILES = ("fox_cswap.png", "fox_cswap.ico", "account_login.ps1", "cswap_upgrade.ps1", "app_update.ps1")
-DATA_FOLDERS = ("fonts",)
+# Bundled next to each other at the root of the .exe, where resources.resource_path() looks.
+DATA_FILES = (ASSETS / "logo.png", ASSETS / "logo.ico",
+              SRC / "account_login.ps1", SRC / "cswap_upgrade.ps1", SRC / "app_update.ps1")
+DATA_FOLDERS = (ASSETS / "fonts",)
 HIDDEN_IMPORTS = ("pystray._win32", "PIL._tkinter_finder")
 
 
@@ -35,16 +40,16 @@ def log(message: str) -> None:
 def build_command() -> list[str]:
     cmd = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed",
-        "--name", NAME, "--icon", str(ROOT / "fox_cswap.ico"),
+        "--name", NAME, "--icon", str(ASSETS / "logo.ico"), "--paths", str(SRC),
         "--distpath", str(ROOT / "dist"), "--workpath", str(ROOT / "build"), "--specpath", str(ROOT / "build"),
     ]
-    for name in DATA_FILES:
-        cmd += ["--add-data", f"{ROOT / name};."]
-    for name in DATA_FOLDERS:
-        cmd += ["--add-data", f"{ROOT / name};{name}"]
+    for path in DATA_FILES:
+        cmd += ["--add-data", f"{path};."]
+    for path in DATA_FOLDERS:
+        cmd += ["--add-data", f"{path};{path.name}"]
     for module in HIDDEN_IMPORTS:
         cmd += ["--hidden-import", module]
-    return [*cmd, str(ROOT / "FoXUsageSwap.pyw")]
+    return [*cmd, str(SRC / "FoXUsageSwap.pyw")]
 
 
 def install(exe: Path) -> int:
@@ -59,7 +64,7 @@ def install(exe: Path) -> int:
 
 
 def main(argv: list[str]) -> int:
-    missing = [name for name in (*DATA_FILES, *DATA_FOLDERS) if not (ROOT / name).exists()]
+    missing = [path.relative_to(ROOT).as_posix() for path in (*DATA_FILES, *DATA_FOLDERS) if not path.exists()]
     if missing:
         log(f"Missing files: {', '.join(missing)}")
         return 1

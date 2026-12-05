@@ -1,7 +1,7 @@
 """Draw the FoX Usage Swap logo (geometric fox + usage gauge badge).
 
-Writes fox_cswap.ico (app/shortcut icon) and fox_cswap.png (256 px, used in
-the app header). Run:  python make_logo.py
+Writes assets/logo.ico (app/shortcut icon) and assets/logo.png (256 px, used in
+the app header and the tray). Run:  python scripts/make_logo.py
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-OUT_DIR = Path(__file__).resolve().parent
+OUT_DIR = Path(__file__).resolve().parents[1] / "assets"
 S = 1024  # drawing canvas; everything below is in 0..1024 units
 ORANGE = (242, 107, 29, 255)
 ORANGE_DARK = (201, 78, 14, 255)
@@ -89,9 +89,9 @@ def build() -> Image.Image:
 def main() -> None:
     img = build()
     big = img.resize((256, 256), Image.LANCZOS)
-    big.save(OUT_DIR / "fox_cswap.png")
+    big.save(OUT_DIR / "logo.png")
     big.save(
-        OUT_DIR / "fox_cswap.ico",
+        OUT_DIR / "logo.ico",
         sizes=[(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48), (64, 64), (128, 128), (256, 256)],
     )
 

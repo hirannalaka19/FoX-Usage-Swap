@@ -1,7 +1,7 @@
-"""Publish a new version: bump version.py, commit, tag and push.
+"""Publish a new version: bump src/version.py, commit, tag and push.
 
-    python release.py 1.2.0             bump, test, commit, tag v1.2.0, push
-    python release.py 1.2.0 --dry-run   show what would happen, change nothing
+    python scripts/release.py 1.2.0             bump, test, commit, tag v1.2.0, push
+    python scripts/release.py 1.2.0 --dry-run   show what would happen, change nothing
 
 Pushing the tag starts .github/workflows/release.yml, which builds
 FoXUsageSwap.exe and publishes it as a GitHub release. Installed copies of the
@@ -15,8 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-VERSION_FILE = ROOT / "version.py"
+ROOT = Path(__file__).resolve().parents[1]
+VERSION_FILE = ROOT / "src" / "version.py"
 VERSION_LINE = re.compile(r'^APP_VERSION = "(\d+\.\d+\.\d+)"$', re.MULTILINE)
 VERSION_ARG = re.compile(r"^\d+\.\d+\.\d+$")
 
@@ -84,7 +84,7 @@ def release(version: str, dry_run: bool) -> None:
     run_tests()
     if version != current:
         VERSION_FILE.write_text(with_version(text, version), encoding="utf-8", newline="\n")
-        git("commit", "-m", f"chore: release {version}", "--", "version.py")
+        git("commit", "-m", f"chore: release {version}", "--", "src/version.py")
     git("tag", "-a", tag, "-m", f"FoX Usage Swap {version}")
     git("push", "origin", "HEAD", tag)
     say(f"Pushed {tag}. GitHub is building the release now; see the repository's Actions tab.")

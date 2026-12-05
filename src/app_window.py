@@ -160,7 +160,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         self.chrome_keys: dict[str, tuple] = {}
 
     def _load_logo(self) -> ImageTk.PhotoImage | None:
-        path = resource_path("fox_cswap.png")
+        path = resource_path("logo.png")
         if not path.exists():
             return None
         size = int(34 * self.s)
@@ -190,7 +190,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         r.configure(bg=t.BG)
         r.resizable(True, True)
         r.minsize(self.win_w, int(260 * s))
-        icon = resource_path("fox_cswap.ico")
+        icon = resource_path("logo.ico")
         if icon.exists():
             r.iconbitmap(default=str(icon))
 

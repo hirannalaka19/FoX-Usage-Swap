@@ -46,7 +46,7 @@ class SystemMixin:
         managed = self.services.system_features
         self.auto = AutoSwitcher(sysint.app_data_dir() / "auto.pid" if managed else None)
         self.hotkey = sysint.HotkeyListener(self.tray_commands)
-        self.tray = TrayIcon(resource_path("fox_cswap.png"), self.tray_commands)
+        self.tray = TrayIcon(resource_path("logo.png"), self.tray_commands)
         self.has_tray = self.services.tray and self.tray.start()
         self.native_toasts = False
         self.link_key = toasts.new_key()             # notification buttons that switch carry it
@@ -62,7 +62,7 @@ class SystemMixin:
         # owns that registration; any other copy only fills it in when it is missing.
         self.native_toasts = True
         if installer.should_register_shell(Path(sys.executable), is_frozen()):
-            icon = installer.notification_icon(resource_path("fox_cswap.png"))
+            icon = installer.notification_icon(resource_path("logo.png"))
             self.native_toasts = installer.register_shell(launch_command(), icon)
         if self.settings.hotkey_enabled and not self.hotkey.start():
             self.root.after(1500, lambda: self.toast.show(f"{sysint.HOTKEY_TEXT} is taken by another app", "error"))
