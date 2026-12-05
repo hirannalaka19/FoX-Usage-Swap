@@ -1,8 +1,8 @@
 """Run FoX Usage Swap with made-up accounts, without touching cswap or your settings.
 
-    python tools/demo.py                 dark theme
-    python tools/demo.py --light         light theme
-    python tools/demo.py --all           start with every account shown
+    python scripts/demo.py               dark theme
+    python scripts/demo.py --light       light theme
+    python scripts/demo.py --all         start with every account shown
 
 Handy for trying the interface and for taking screenshots: no real account,
 email address or login is read or shown. Switching, sign-in and the other
@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 
 import ui_theme as t  # noqa: E402
 from app_window import FoxUsageSwapApp, Services  # noqa: E402

@@ -1,0 +1,25 @@
+# FoX Usage Swap is a Windows desktop app, not a library: there is nothing to
+# pip-install. This file holds the project's facts and the tool settings.
+
+[project]
+name = "fox-usage-swap"
+description = "Windows app that shows the usage limits of all your Claude Code accounts and switches between them."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.13"
+dynamic = ["version"]          # src/version.py, APP_VERSION
+dependencies = ["pillow>=10", "pystray>=0.19"]
+
+[project.urls]
+Homepage = "https://github.com/hirannalaka19/Tool-CSSWAP"
+Releases = "https://github.com/hirannalaka19/Tool-CSSWAP/releases"
+Issues = "https://github.com/hirannalaka19/Tool-CSSWAP/issues"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+# A test that hangs prints where it is stuck instead of stalling silently.
+faulthandler_timeout = 120
+
+[tool.coverage.run]
+source = ["src"]

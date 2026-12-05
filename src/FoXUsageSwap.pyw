@@ -1,6 +1,6 @@
 """FoX Usage Swap: a small Windows app showing the limits of every cswap account.
 
-Run without a console:  pythonw FoXUsageSwap.pyw   (add --tray to start hidden)
+Run without a console:  pythonw src/FoXUsageSwap.pyw   (add --tray to start hidden)
 
     --tray        start hidden in the system tray
     --install     (packaged .exe) install for the current user and start the installed copy

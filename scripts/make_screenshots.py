@@ -1,9 +1,9 @@
 """Take the README screenshots from the demo accounts (no real account is read or shown).
 
-    python tools/make_screenshots.py            writes docs/img/*.png
-    python tools/make_screenshots.py OUT_DIR    writes them somewhere else
+    python scripts/make_screenshots.py            writes docs/img/*.png
+    python scripts/make_screenshots.py OUT_DIR    writes them somewhere else
 
-Each picture is one run of the app with made-up data (see tools/demo.py),
+Each picture is one run of the app with made-up data (see scripts/demo.py),
 captured with Windows' PrintWindow, so it works even when other windows are
 in front. Windows only.
 """
@@ -21,8 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 from PIL import Image  # noqa: E402
 
@@ -54,7 +54,8 @@ class Shot:
 
 
 def _strip(app: FoxUsageSwapApp) -> tk.Misc:
-    app._set_strip("taskbar")
+    app.root.withdraw()                  # the strip only shows while the window is away
+    app._set_strip("top")
     return app.strip
 
 

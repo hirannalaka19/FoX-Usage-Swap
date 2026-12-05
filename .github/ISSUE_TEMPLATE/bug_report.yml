@@ -1,0 +1,57 @@
+name: Bug report
+description: Something in FoX Usage Swap does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. **Please leave out email addresses, account
+        names, tokens and anything from a backup file**: issues are public.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+      placeholder: |
+        1. Opened the app from the tray
+        2. Clicked "Switch" on the second account
+        3. Expected ..., but ...
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: Settings > Updates shows it.
+      placeholder: "1.2.0"
+    validations:
+      required: true
+  - type: input
+    id: cswap-version
+    attributes:
+      label: cswap version
+      description: Settings > Updates, or `cswap --version`.
+      placeholder: "1.4.0"
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows
+      options:
+        - Windows 11
+        - Windows 10
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you run it
+      options:
+        - Installed from the release download
+        - The downloaded .exe without installing
+        - From source
+  - type: textarea
+    id: log
+    attributes:
+      label: app.log
+      description: The end of `%APPDATA%\FoXUsageSwap\app.log`, if the file exists. Remove any email addresses first.
+      render: text

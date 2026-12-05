@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))      # release.py, build_exe.py
 
 import app_settings as cfg  # noqa: E402
 import history as hist  # noqa: E402
@@ -517,7 +518,7 @@ def test_the_ultra_gem_is_drawn_in_the_asked_colour():
 # ---------- tray icon ----------
 
 def test_tray_icon_shows_the_number_when_there_is_one(tmp_path):
-    logo = Path(__file__).resolve().parents[1] / "fox_cswap.png"
+    logo = Path(__file__).resolve().parents[1] / "assets" / "logo.png"
     plain = tray.make_icon_image(logo, "ok")
     numbered = tray.make_icon_image(logo, "warn", "61")
     assert numbered.size == plain.size and numbered.tobytes() != plain.tobytes()
@@ -526,6 +527,17 @@ def test_tray_icon_shows_the_number_when_there_is_one(tmp_path):
 
 
 # ---------- release helper ----------
+
+def test_everything_the_exe_bundles_is_where_the_build_looks():
+    import build_exe
+    import resources
+    assert all(path.exists() for path in (*build_exe.DATA_FILES, *build_exe.DATA_FOLDERS))
+    assert {path.name for path in build_exe.DATA_FILES} == {"logo.png", "logo.ico", "account_login.ps1",
+                                                          "cswap_upgrade.ps1", "app_update.ps1"}
+    for name in ("logo.png", "logo.ico", "fonts", "app_update.ps1", "account_login.ps1"):
+        assert resources.resource_path(name).exists(), name                  # found from source, too
+    assert build_exe.build_command()[-1].endswith("FoXUsageSwap.pyw")
+
 
 def test_release_helper_bumps_only_the_version_line():
     import release
