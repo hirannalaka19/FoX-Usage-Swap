@@ -3,7 +3,7 @@
 Windows only puts tray icons on the main monitor's taskbar, so on a second
 monitor there is nothing to glance at. This is a small borderless window that
 sits on top of that monitor's taskbar: for each account in use (Claude, and
-Gemini when Antigravity Manager is installed) its logo, a usage ring, the
+Gemini when Antigravity is installed) its logo, a usage ring, the
 account's name and its limits. Click it to bring the app's window back, drag it sideways to move
 it along the taskbar, right-click for a menu.
 

@@ -151,13 +151,14 @@ class ActionsMixin:
             return True
         return False
 
-    def _start_login(self, starter: Callable[[], subprocess.Popen]) -> bool:
+    def _start_login(self, starter: Callable[[], subprocess.Popen],
+                     done: str = "Finish the sign-in in the console window") -> bool:
         try:
             self.login_proc = starter()
         except (CswapError, AmError) as exc:
             self.toast.show(str(exc), "error")
             return False
-        self.toast.show("Finish the sign-in in the console window", "info")
+        self.toast.show(done, "info")
         return True
 
     LINK_STEPS = ("A console window opens with a sign-in link. Open it in a private browser window, "
@@ -187,7 +188,7 @@ class ActionsMixin:
                      on_confirm=lambda _v: self._start_login(self._relogin_starter(acct)))
 
     def _ask_add_account(self) -> None:
-        """Claude or Gemini? With Antigravity Manager installed both can be added; the filter decides first."""
+        """Claude or Gemini? With Antigravity installed both can be added; the filter decides first."""
         if self._ag_available() and self.settings.provider == "gemini":
             self._ask_add_gemini()
         elif self._ag_available() and self.settings.provider == "all":

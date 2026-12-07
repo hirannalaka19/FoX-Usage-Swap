@@ -53,7 +53,7 @@ def claude_in_use(active: Account | None, best: Account | None, now: datetime, w
 
 
 def gemini_in_use(state: AgState | None, now: datetime) -> InUse | None:
-    """None when Antigravity Manager is not installed."""
+    """None when Antigravity is not installed."""
     if state is None:
         return None
     best = ag.recommend(state, now)
@@ -65,7 +65,7 @@ def gemini_in_use(state: AgState | None, now: datetime) -> InUse | None:
     where = f"Antigravity {host.short}" + (" · open" if host.running else "")
     acct = state.in_use()
     if acct is None:
-        return InUse("gemini", host.email, where, None, note="not in Antigravity Manager", best=best_name)
+        return InUse("gemini", host.email, where, None, note="not in FoX's list yet", best=best_name)
     gauges = gauges_of(acct.windows, now)
     note = "blocked" if acct.blocked else "" if gauges else "usage not readable"
     return InUse("gemini", acct.name, where, acct.plan, () if note else gauges, note, best_name)

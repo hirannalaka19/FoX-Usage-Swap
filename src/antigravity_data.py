@@ -1,33 +1,31 @@
-"""Antigravity accounts, read through Antigravity Manager's `am` command.
+"""Gemini accounts: the Google accounts Antigravity signs in with.
 
-`am list --json` returns every account with its quota, and also its OAuth
-tokens. The tokens are dropped the moment the JSON is read: only the fields
-named in `parse_account` are kept, and the raw output is never logged, shown
-or put in an error message.
+These used to be read through Antigravity Manager's `am` command. They now work
+without it: accounts come from FoX's own store (`gemini_store`), seeded from any
+accounts the manager left behind and from whichever account Antigravity itself
+is signed in with. Fresh quota is read straight from Google's Cloud Code API
+(`gemini_api`), the same endpoints Antigravity uses.
 
-`am current` prints a table of the Antigravity hosts (App, IDE, plugin, CLI)
-and the account each one is signed in with. A cell can wrap over several
-lines, so rows are read between the table's row separators.
+Tokens live only in the store, so switching and quota refresh work. They are
+never logged, shown or put in an error message. The data model and every
+`parse_*` function below are unchanged: a store record has the same shape the
+manager's `am list --json` produced.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
-import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from pathlib import Path
 
-from cswap_data import CREATE_NO_WINDOW, Plan, Window, effective_pct, parse_time
+import gemini_api
+import gemini_store
+from cswap_data import Plan, Window, effective_pct, parse_time
 
-AM_TIMEOUT_S = 30
-REFRESH_TIMEOUT_S = 90
 QUOTA_REFRESH_S = 300            # ask Google for fresh quotas at most every 5 minutes
-CREATE_NEW_CONSOLE = 0x00000010
 TARGETS = ("all", "app", "ide", "cli", "plugin")
 TARGET_LABELS = {"all": "every Antigravity host", "app": "Antigravity App", "ide": "Antigravity IDE",
                  "cli": "Antigravity CLI", "plugin": "Antigravity plugin"}
@@ -41,7 +39,7 @@ MS_EPOCH_FROM = 100_000_000_000   # a larger "seconds" value is really milliseco
 
 
 class AmError(Exception):
-    """Antigravity Manager could not be run or gave an answer this app cannot read."""
+    """A Gemini account could not be read or changed."""
 
 
 @dataclass(frozen=True)
@@ -103,11 +101,11 @@ class AgAccount:
         if self.forbidden:
             return "Google refused this account (403)"
         if self.disabled:
-            return "Disabled in Antigravity Manager"
+            return "Disabled"
         return None
 
     def switch_command(self, target: str) -> str:
-        return f"am switch --target {target} {self.email}"
+        return self.email
 
 
 @dataclass(frozen=True)
@@ -159,34 +157,7 @@ def recommend(state: AgState, now: datetime) -> AgAccount | None:
     return best
 
 
-# ----- finding and running am -----
-def find_am() -> str | None:
-    """am.exe from Antigravity Manager's install folder, or None when it is not installed."""
-    places = [Path(os.environ[name]) / "Antigravity Manager" / "am.exe"
-              for name in ("LOCALAPPDATA", "ProgramFiles") if os.environ.get(name)]
-    return next((str(p) for p in places if p.is_file()), None)
-
-
-def run_am(args: list[str], timeout: float = AM_TIMEOUT_S) -> str:
-    """Run am and return its output. Errors never carry the output: it can hold tokens."""
-    exe = find_am()
-    if exe is None:
-        raise AmError("Antigravity Manager is not installed.")
-    flags = CREATE_NO_WINDOW if os.name == "nt" else 0
-    env = {**os.environ, "NO_COLOR": "1", "COLUMNS": "400"}
-    try:
-        proc = subprocess.run([exe, *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=timeout, creationflags=flags, env=env, stdin=subprocess.DEVNULL)
-    except subprocess.TimeoutExpired as exc:
-        raise AmError(f"Antigravity Manager took too long to answer `am {args[0]}`.") from exc
-    except OSError as exc:
-        raise AmError(f"Could not run Antigravity Manager: {exc.strerror or exc}") from exc
-    if proc.returncode != 0:
-        raise AmError(f"`am {args[0]}` failed (exit code {proc.returncode}).")
-    return proc.stdout
-
-
-# ----- am list --json -----
+# ----- account records -----
 def parse_plan(tier: object) -> Plan | None:
     if not isinstance(tier, str) or not tier.strip():
         return None
@@ -273,10 +244,10 @@ def parse_accounts(text: str) -> tuple[AgAccount, ...]:
     try:
         data = json.loads(text)
     except ValueError:
-        raise AmError("Antigravity Manager's account list could not be read.") from None
+        raise AmError("The Gemini account list could not be read.") from None
     rows = data if isinstance(data, list) else data.get("accounts") if isinstance(data, dict) else None
     if not isinstance(rows, list):
-        raise AmError("Antigravity Manager's account list has an unknown shape.")
+        raise AmError("The Gemini account list has an unknown shape.")
     accounts: dict[str, AgAccount] = {}
     for row in rows:
         try:
@@ -289,7 +260,7 @@ def parse_accounts(text: str) -> tuple[AgAccount, ...]:
     return tuple(accounts.values())
 
 
-# ----- am current -----
+# ----- which account Antigravity is signed in with (box-table parser, used in tests) -----
 def _table_rows(text: str) -> list[list[str]]:
     """Cells of each row of a box-drawn table, joining lines of wrapped cells."""
     rows: list[list[list[str]]] = []
@@ -341,60 +312,114 @@ def with_hosts(accounts: tuple[AgAccount, ...], hosts: tuple[Host, ...]) -> tupl
     return tuple(replace(acct, hosts=hosts_for(acct)) for acct in accounts)
 
 
+def refresh_quota(record: dict) -> dict | None:
+    """Fetch fresh quota for one stored account from Google. None when it has no saved login."""
+    token = record.get("token") if isinstance(record, dict) else None
+    refresh_token = token.get("refresh_token") if isinstance(token, dict) else None
+    if not isinstance(refresh_token, str) or not refresh_token:
+        return None
+    access, _expires = gemini_api.refresh_access_token(refresh_token)
+    return gemini_api.fetch_quota(access)
+
+
+def _hosts_for(email: str | None, running: bool) -> tuple[Host, ...]:
+    """The account Antigravity is signed in with, as a single host (App)."""
+    if not email:
+        return ()
+    return (Host(target="app", label="Antigravity", email=email, running=running, ready=True),)
+
+
 @dataclass
 class Loader:
-    """Reads Antigravity accounts; asks am to fetch fresh quotas every few minutes."""
-    run: Callable[..., str] = run_am
+    """Reads Gemini accounts from the store; refreshes their quota from Google every few minutes.
+
+    The store-backed defaults call through `gemini_store` at run time (not import time) so tests
+    can redirect the store and installed-check cleanly; tests also inject these directly."""
+    records: Callable[[], list[dict]] = lambda: gemini_store.load_records()
+    active: Callable[[], str | None] = lambda: gemini_store.active_email()
+    running: Callable[[], bool] = lambda: gemini_store.antigravity_running()
+    refresh: Callable[[dict], dict | None] = refresh_quota
+    save_quota: Callable[[str, dict], None] = lambda email, quota: gemini_store.save_quota(email, quota)
+    installed: Callable[[], bool] = lambda: gemini_store.antigravity_installed()
     clock: Callable[[], float] = time.monotonic
     refresh_every: float = QUOTA_REFRESH_S
-    installed: Callable[[], bool] = lambda: find_am() is not None
     _refreshed_at: float | None = field(default=None, init=False)
 
     def __call__(self) -> AgState | None:
-        """None when Antigravity Manager is not installed: the app then shows no Antigravity at all."""
+        """None when Antigravity is not installed: the app then shows no Gemini accounts at all."""
         if not self.installed():
             return None
         now = datetime.now(timezone.utc)
-        notes: list[str] = []
-        if self._refreshed_at is None or self.clock() - self._refreshed_at >= self.refresh_every:
-            self._refreshed_at = self.clock()
-            try:
-                self.run(["refresh"], timeout=REFRESH_TIMEOUT_S)
-            except AmError as exc:
-                notes.append(str(exc))       # the saved quotas are still shown
+        records = self.records()
+        note = self._maybe_refresh(records)
         try:
-            accounts = parse_accounts(self.run(["list", "--json"]))
-            current = self.run(["current"])
+            accounts = parse_accounts(json.dumps(records))
         except AmError as exc:
             return AgState((), (), now, str(exc))
-        hosts = parse_hosts(current)
-        if not hosts and current.strip():
-            notes.append("Could not tell which account Antigravity uses (unknown `am current` output).")
-        return AgState(with_hosts(accounts, hosts), hosts, now, notes[0] if notes else None)
+        hosts = _hosts_for(self.active(), self.running())
+        return AgState(with_hosts(accounts, hosts), hosts, now, note)
+
+    def _maybe_refresh(self, records: list[dict]) -> str | None:
+        """When due, pull fresh quota for each account from Google. Cached quota is kept on failure."""
+        if self._refreshed_at is not None and self.clock() - self._refreshed_at < self.refresh_every:
+            return None
+        self._refreshed_at = self.clock()
+        failed = 0
+        for record in records:
+            email = record.get("email") if isinstance(record, dict) else None
+            try:
+                quota = self.refresh(record)
+            except gemini_api.GeminiApiError:
+                failed += 1
+                continue
+            if quota is not None and isinstance(email, str):
+                record["quota"] = {**quota, "last_updated": int(time.time())}
+                self.save_quota(email, quota)
+        if failed:
+            return "Could not refresh some Gemini quotas from Google; showing the last known numbers."
+        return None
 
 
-def start_login() -> subprocess.Popen:
-    """Console window running `am login`: Google sign-in in the browser; am saves the account."""
-    exe = find_am()
-    if exe is None:
-        raise AmError("Antigravity Manager is not installed.")
+def start_login() -> None:
+    """Open Antigravity so the user can add an account by signing in there; FoX then picks it up."""
+    import os
+    import subprocess
+    from pathlib import Path
+    local = os.environ.get("LOCALAPPDATA")
+    exe = Path(local) / "Programs" / "antigravity" / "Antigravity.exe" if local else None
+    if exe is None or not exe.is_file():
+        raise AmError("Antigravity is not installed. Install it and sign in to add a Gemini account.")
     try:
-        return subprocess.Popen([exe, "login"], cwd=str(Path.home()), creationflags=CREATE_NEW_CONSOLE)
+        subprocess.Popen([str(exe)], cwd=str(Path.home()))
     except OSError as exc:
-        raise AmError(f"Could not open the sign-in window: {exc.strerror or exc}") from exc
+        raise AmError(f"Could not open Antigravity: {exc.strerror or exc}") from exc
 
 
-def delete(account: AgAccount, run: Callable[..., str] = run_am) -> None:
-    """`am delete <id>`: Antigravity Manager forgets the account and its saved login."""
-    if not account.id or account.id.startswith("-"):
-        raise AmError("This Gemini account has an id am cannot take.")
-    run(["delete", account.id])
+def delete(account: AgAccount, forget: Callable[[str], None] = gemini_store.delete_record) -> None:
+    """Forget the account (drops FoX's copy; does not sign Antigravity out)."""
+    if not account.email or "@" not in account.email:
+        raise AmError("This Gemini account has no email to remove.")
+    forget(account.email)
 
 
-def switch(account: AgAccount, target: str, run: Callable[..., str] = run_am) -> None:
-    """`am switch --target <target> <id>`; raises AmError when it fails."""
+def switch(account: AgAccount, target: str = "all", *, refresh_token=None, record_for=None, apply=None) -> None:
+    """Make Antigravity use this account: refresh its login, then write it into ~/.gemini."""
+    refresh_token = refresh_token or gemini_api.refresh_access_token
+    record_for = record_for or gemini_store.record_for
+    apply = apply or gemini_store.apply_switch
     if target not in TARGETS:
         raise AmError(f"Unknown Antigravity target: {target}")
-    if not account.id or account.id.startswith("-"):
-        raise AmError("This Antigravity account has an id am cannot take.")
-    run(["switch", "--target", target, account.id])
+    if not account.email or "@" not in account.email:
+        raise AmError("This Gemini account has no email to switch to.")
+    record = record_for(account.email)
+    if not isinstance(record, dict):
+        raise AmError("This Gemini account is no longer in the store.")
+    token = record.get("token") if isinstance(record.get("token"), dict) else {}
+    saved = token.get("refresh_token")
+    if not isinstance(saved, str) or not saved:
+        raise AmError("This account has no saved login. Sign into it once inside Antigravity.")
+    try:
+        access, expires = refresh_token(saved)
+    except gemini_api.GeminiApiError as exc:
+        raise AmError(str(exc)) from None
+    apply(account.email, access, int(time.time()) + expires)

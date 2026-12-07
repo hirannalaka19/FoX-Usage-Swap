@@ -1,0 +1,188 @@
+"""Where Gemini accounts live on disk, without Antigravity Manager.
+
+FoX keeps its own copy of each Gemini account (email, login tokens and the last
+quota) under the app's data folder, one JSON file per account in the same shape
+Antigravity Manager used. It is seeded once from any accounts the manager left
+behind, and it also picks up whichever account Antigravity itself is signed in
+with (`~/.gemini`), so signing into a new account inside Antigravity adds it
+here. Switching writes the chosen account's login back to `~/.gemini` so
+Antigravity uses it.
+
+Token fields are kept only so switching and quota refresh work. They are never
+logged, shown or copied anywhere else.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+TOKEN_KEYS = ("access_token", "refresh_token", "id_token", "token_type")
+CREATE_NO_WINDOW = 0x08000000
+
+
+def data_dir() -> Path:
+    base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+    return Path(base) / "FoX Usage Swap" / "gemini"
+
+
+def accounts_dir() -> Path:
+    return data_dir() / "accounts"
+
+
+def gemini_dir() -> Path:
+    return Path.home() / ".gemini"
+
+
+def tools_accounts_dir() -> Path:
+    return Path.home() / ".antigravity_tools" / "accounts"
+
+
+def antigravity_installed() -> bool:
+    """Antigravity itself is present (its data folder or program folder exists)."""
+    local = os.environ.get("LOCALAPPDATA")
+    return (gemini_dir() / "antigravity").exists() or (
+        local is not None and (Path(local) / "Programs" / "antigravity").exists())
+
+
+def antigravity_running() -> bool:
+    """Antigravity is open now (best effort; False when it cannot be told)."""
+    if os.name != "nt":
+        return False
+    try:
+        out = subprocess.run(["tasklist", "/fi", "imagename eq Antigravity.exe", "/nh"],
+                             capture_output=True, text=True, timeout=5, creationflags=CREATE_NO_WINDOW,
+                             stdin=subprocess.DEVNULL)
+        return "Antigravity.exe" in out.stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _read_json(path: Path) -> object | None:
+    try:
+        with path.open(encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return None
+
+
+def _write_json(path: Path, value: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("w", encoding="utf-8", newline="\n") as handle:
+        json.dump(value, handle, indent=2)
+    os.replace(tmp, path)
+
+
+def _record_email(record: object) -> str | None:
+    if isinstance(record, dict) and isinstance(record.get("email"), str) and "@" in record["email"]:
+        return record["email"].strip().lower()
+    return None
+
+
+def _slug(email: str) -> str:
+    return "".join(c if c.isalnum() or c in "@.-_" else "_" for c in email.lower())
+
+
+def _seed_from_tools(dest: Path) -> None:
+    """First run: copy any accounts Antigravity Manager left behind into our store."""
+    source = tools_accounts_dir()
+    if not source.is_dir():
+        return
+    for path in source.glob("*.json"):
+        record = _read_json(path)
+        email = _record_email(record)
+        if email is not None and not (dest / f"{_slug(email)}.json").exists():
+            _write_json(dest / f"{_slug(email)}.json", record)
+
+
+def active_email() -> str | None:
+    """The account Antigravity is signed in with now, from ~/.gemini/google_accounts.json."""
+    data = _read_json(gemini_dir() / "google_accounts.json")
+    active = data.get("active") if isinstance(data, dict) else None
+    return active.strip().lower() if isinstance(active, str) and "@" in active else None
+
+
+def _active_login() -> dict | None:
+    """The active account's email and tokens from ~/.gemini, to add it to our store."""
+    email = active_email()
+    creds = _read_json(gemini_dir() / "oauth_creds.json")
+    if email is None or not isinstance(creds, dict) or not isinstance(creds.get("refresh_token"), str):
+        return None
+    token = {key: creds.get(key) for key in TOKEN_KEYS if isinstance(creds.get(key), str)}
+    return {"id": email, "email": email, "name": email.split("@")[0], "token": token,
+            "quota": {}, "disabled": False, "banned": False, "validation_blocked": False}
+
+
+def _merge_active(dest: Path) -> None:
+    """Add or update the account Antigravity is signed in with, keeping its stored quota."""
+    login = _active_login()
+    if login is None:
+        return
+    path = dest / f"{_slug(login['email'])}.json"
+    existing = _read_json(path)
+    if isinstance(existing, dict):
+        existing["token"] = {**existing.get("token", {}), **login["token"]}
+        _write_json(path, existing)
+    else:
+        _write_json(path, login)
+
+
+def load_records() -> list[dict]:
+    """Every known Gemini account as a raw record (same shape parse_account reads)."""
+    dest = accounts_dir()
+    dest.mkdir(parents=True, exist_ok=True)
+    _seed_from_tools(dest)
+    _merge_active(dest)
+    records: dict[str, dict] = {}
+    for path in sorted(dest.glob("*.json")):
+        record = _read_json(path)
+        email = _record_email(record)
+        if email is not None:
+            records[email] = record
+    return list(records.values())
+
+
+def record_for(email: str) -> dict | None:
+    return _read_json(accounts_dir() / f"{_slug(email)}.json")
+
+
+def save_quota(email: str, quota: dict) -> None:
+    """Store fresh quota on an account, keeping its tokens."""
+    record = record_for(email)
+    if isinstance(record, dict):
+        record["quota"] = {**quota, "last_updated": int(time.time())}
+        _write_json(accounts_dir() / f"{_slug(email)}.json", record)
+
+
+def delete_record(email: str) -> None:
+    """Forget an account. Does not sign Antigravity out; it only drops our copy."""
+    (accounts_dir() / f"{_slug(email)}.json").unlink(missing_ok=True)
+
+
+def apply_switch(email: str, access_token: str, expiry_ts: int) -> None:
+    """Write the account's login into ~/.gemini so Antigravity uses it."""
+    record = record_for(email)
+    token = record.get("token") if isinstance(record, dict) else None
+    if not isinstance(token, dict) or not isinstance(token.get("refresh_token"), str):
+        raise GeminiStoreError("This account has no saved login. Sign into it once inside Antigravity.")
+    creds = {
+        "access_token": access_token,
+        "refresh_token": token["refresh_token"],
+        "token_type": token.get("token_type", "Bearer"),
+        "id_token": token.get("id_token", ""),
+        "expiry_date": expiry_ts * 1000,
+        "scope": "https://www.googleapis.com/auth/cloud-platform",
+    }
+    _write_json(gemini_dir() / "oauth_creds.json", creds)
+    accounts = _read_json(gemini_dir() / "google_accounts.json")
+    accounts = accounts if isinstance(accounts, dict) else {"old": []}
+    accounts["active"] = email
+    _write_json(gemini_dir() / "google_accounts.json", accounts)
+
+
+class GeminiStoreError(Exception):
+    """A Gemini account could not be read or switched on disk."""

@@ -7,15 +7,17 @@ All notable changes to FoX Usage Swap. The format follows
 ## [Unreleased]
 
 ### Added
-- Gemini accounts (the Google accounts Antigravity uses) through Antigravity Manager (`am`):
-  5-hour and weekly quota, plan, the models each account can use (and the ones its plan lacks),
-  which account the Antigravity App, IDE, plugin or CLI is signed in with, best next, switch
-  (`am switch`), add (`am login`) and remove (`am delete`).
-- An All / VSCode / Antigravity filter above the search box, and a Gemini row under the summary
-  (now, best next, program). The Claude and Gemini accounts in use lead the list.
+- Gemini accounts (the Google accounts Antigravity uses), with no Antigravity Manager required.
+  FoX keeps its own copy of each account, seeded from any the manager left behind and from whichever
+  account Antigravity itself is signed in with, and reads 5-hour and weekly quota, plan and the
+  models each account can use straight from Google's Cloud Code API (the same endpoints Antigravity
+  uses). Best next, switch (by writing Antigravity's own login), add (by signing into Antigravity)
+  and remove.
+- An All / VSCode / Antigravity filter above the search box. The Claude and Gemini accounts in use
+  lead the list.
 - Account pictures show the Claude or the Gemini logo; Gemini plans have their own badges.
-- With Gemini accounts, the summary is an "In use now" card: the Claude and the Gemini account in
-  use side by side, with 5-hour and weekly rings and a Next button for each.
+- The summary becomes an "In use now" card when Gemini accounts are present: the Claude and the
+  Gemini account in use side by side, with 5-hour and weekly rings and a Next button for each.
 - The account strip shows the Gemini account in use next to the Claude one, each with its logo; at
   the top of the screen it is a slim row per account with bars for the limits. The tray tooltip
   names the Gemini account too.
@@ -23,6 +25,9 @@ All notable changes to FoX Usage Swap. The format follows
 - Settings: Accounts to list, and which Antigravity program a Gemini switch signs in.
 
 ### Changed
+- Gemini accounts no longer require Antigravity Manager. Accounts you had in the manager are picked
+  up automatically; new ones are added by signing into Antigravity. Switching rewrites `~/.gemini`,
+  so you may need to reopen Antigravity for it to take effect.
 - The repository now has a standard layout: app code in `src/`, logo, icon and fonts in `assets/`,
   build, release and demo tools in `scripts/`, the user guide in `docs/guide.md`.
 - MIT license, contributing guide, security policy, code of conduct, issue and pull request templates.

@@ -5,8 +5,10 @@ the account Claude Code is using on the machine running the tests. Every call
 to cswap goes through `find_cswap`, so it is closed off here for all tests; a
 test that needs a path patches `find_cswap` itself.
 
-The same goes for Antigravity Manager's `am`: every call goes through
-`find_am`, which here always answers "not installed".
+The same goes for Gemini accounts: nothing reads the real store, calls Google or
+touches `~/.gemini`. `gemini_store.antigravity_installed` answers "not installed"
+so the default loader stays quiet, and `gemini_store` IO is pointed at a temp
+folder; a test that needs accounts injects its own `load_antigravity`.
 """
 
 import sys
@@ -16,11 +18,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import antigravity_data  # noqa: E402
 import cswap_actions  # noqa: E402
 import cswap_data  # noqa: E402
 import cswap_tools  # noqa: E402
 import cswap_version  # noqa: E402
+import gemini_store  # noqa: E402
 
 CSWAP_USERS = (cswap_data, cswap_actions, cswap_tools, cswap_version)
 
@@ -33,4 +35,13 @@ def _no_real_cswap() -> str:
 def block_real_cswap(monkeypatch):
     for module in CSWAP_USERS:
         monkeypatch.setattr(module, "find_cswap", _no_real_cswap)
-    monkeypatch.setattr(antigravity_data, "find_am", lambda: None)
+    monkeypatch.setattr(gemini_store, "antigravity_installed", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def isolate_gemini_store(monkeypatch, tmp_path):
+    """No test reads or writes the real Gemini store or Antigravity's ~/.gemini files."""
+    monkeypatch.setattr(gemini_store, "data_dir", lambda: tmp_path / "store")
+    monkeypatch.setattr(gemini_store, "gemini_dir", lambda: tmp_path / "dot-gemini")
+    monkeypatch.setattr(gemini_store, "tools_accounts_dir", lambda: tmp_path / "tools" / "accounts")
+    monkeypatch.setattr(gemini_store, "antigravity_running", lambda: False)

@@ -111,7 +111,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         self.tray_commands: queue.Queue[tuple] = queue.Queue()
         self.history = History(self.services.history_path)
         self.snapshot: Snapshot | None = None
-        self.antigravity = None                     # AgState once read; None: Antigravity Manager not installed
+        self.antigravity = None                     # AgState once read; None: Antigravity not installed
         self.ag_shown = []
         self.loading = False
         self.closing = False

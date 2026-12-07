@@ -1,0 +1,127 @@
+"""The manager-free Gemini backend: the Google API layer and the on-disk store.
+
+No test makes a real network call or touches the real ~/.gemini: the API tests
+inject a fake poster, and the store tests run against a temp folder (conftest
+already redirects gemini_store's paths).
+"""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import gemini_api  # noqa: E402
+import gemini_store  # noqa: E402
+
+
+# ---------- gemini_api ----------
+
+def fake_poster(responses):
+    """A poster that answers each v1internal method from `responses` (method -> (status, body))."""
+    def poster(url, token, payload):
+        method = url.rsplit(":", 1)[-1]
+        status, body = responses[method]
+        return gemini_api.Response(status, json.dumps(body))
+    return poster
+
+
+def test_fetch_quota_builds_a_record_the_parser_understands():
+    poster = fake_poster({
+        "loadCodeAssist": (200, {"paidTier": {"id": "g1-pro-tier"}}),
+        "retrieveUserQuotaSummary": (200, {"groups": [{"displayName": "Gemini", "buckets": [
+            {"bucketId": "5h", "window": "5h", "remainingFraction": 0.25, "resetTime": "2030-01-01T00:00:00Z"},
+            {"bucketId": "w", "window": "weekly", "remainingFraction": 0.8, "resetTime": "2030-01-02T00:00:00Z"},
+        ]}]}),
+        "fetchAvailableModels": (200, {"models": {"gemini-4-high": {"displayName": "Gemini 4 (High)"}}}),
+    })
+    quota = gemini_api.fetch_quota("access", poster)
+    assert quota["subscription_tier"] == "pro" and quota["is_forbidden"] is False
+    assert quota["quota_groups"][0]["buckets"][0]["window"] == "5h"
+    assert quota["models"][0]["display_name"] == "Gemini 4 (High)"
+
+    import antigravity_data as ag       # the record drops straight into the existing parser
+    record = {"id": "x", "email": "a@b.com", "name": "A", "quota": quota}
+    (acct,) = ag.parse_accounts(json.dumps([record]))
+    assert acct.plan.kind == "gemini_pro" and [w.kind for w in acct.windows] == ["five_hour", "seven_day"]
+    assert acct.windows[0].pct == 75.0
+
+
+def test_free_and_ultra_tiers_are_recognised():
+    def tier_of(load_body):
+        poster = fake_poster({"loadCodeAssist": (200, load_body),
+                              "retrieveUserQuotaSummary": (200, {"groups": []}),
+                              "fetchAvailableModels": (200, {"models": {}})})
+        return gemini_api.fetch_quota("a", poster)["subscription_tier"]
+    assert tier_of({"currentTier": {"id": "free-tier"}}) == "free"
+    assert tier_of({"paidTier": {"id": "g1-ultra-tier"}}) == "ultra"
+    assert tier_of({}) == "free"                         # nothing paid -> free
+
+
+def test_a_403_marks_the_account_forbidden():
+    poster = fake_poster({"loadCodeAssist": (403, {}), "retrieveUserQuotaSummary": (403, {}),
+                          "fetchAvailableModels": (403, {})})
+    assert gemini_api.fetch_quota("a", poster)["is_forbidden"] is True
+
+
+def test_refresh_access_token_reads_the_new_token():
+    resp = gemini_api.Response(200, json.dumps({"access_token": "new", "expires_in": 1800}))
+    access, expires = gemini_api.refresh_access_token("refresh", poster_form=lambda: resp)
+    assert access == "new" and expires == 1800
+
+
+def test_a_refused_refresh_raises_without_the_token():
+    resp = gemini_api.Response(400, json.dumps({"error": "invalid_grant"}))
+    with pytest.raises(gemini_api.GeminiApiError) as err:
+        gemini_api.refresh_access_token("secret-refresh", poster_form=lambda: resp)
+    assert "secret-refresh" not in str(err.value)
+
+
+# ---------- gemini_store ----------
+
+def _write(path: Path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value), encoding="utf-8")
+
+
+def test_store_seeds_from_the_leftover_manager_accounts():
+    _write(gemini_store.tools_accounts_dir() / "one.json",
+           {"id": "1", "email": "a@b.com", "name": "A", "token": {"refresh_token": "r1"}, "quota": {}})
+    records = gemini_store.load_records()
+    assert [r["email"] for r in records] == ["a@b.com"]
+    assert (gemini_store.accounts_dir() / "a@b.com.json").exists()      # copied into our store
+
+
+def test_store_picks_up_the_account_antigravity_is_signed_into():
+    _write(gemini_store.gemini_dir() / "google_accounts.json", {"active": "live@b.com", "old": []})
+    _write(gemini_store.gemini_dir() / "oauth_creds.json",
+           {"access_token": "a", "refresh_token": "live-refresh", "id_token": "i", "token_type": "Bearer"})
+    records = gemini_store.load_records()
+    assert [r["email"] for r in records] == ["live@b.com"]
+    assert gemini_store.active_email() == "live@b.com"
+    assert gemini_store.record_for("live@b.com")["token"]["refresh_token"] == "live-refresh"
+
+
+def test_save_quota_keeps_the_token():
+    _write(gemini_store.accounts_dir() / "a@b.com.json",
+           {"id": "1", "email": "a@b.com", "token": {"refresh_token": "r"}, "quota": {}})
+    gemini_store.save_quota("a@b.com", {"subscription_tier": "pro", "quota_groups": [], "models": []})
+    rec = gemini_store.record_for("a@b.com")
+    assert rec["quota"]["subscription_tier"] == "pro" and rec["token"]["refresh_token"] == "r"
+
+
+def test_apply_switch_writes_the_login_into_dot_gemini():
+    _write(gemini_store.accounts_dir() / "a@b.com.json",
+           {"id": "1", "email": "a@b.com", "token": {"refresh_token": "r", "id_token": "i"}, "quota": {}})
+    gemini_store.apply_switch("a@b.com", "fresh-access", 1_900_000_000)
+    creds = json.loads((gemini_store.gemini_dir() / "oauth_creds.json").read_text(encoding="utf-8"))
+    assert creds["access_token"] == "fresh-access" and creds["refresh_token"] == "r"
+    assert gemini_store.active_email() == "a@b.com"
+
+
+def test_delete_record_drops_only_our_copy():
+    _write(gemini_store.accounts_dir() / "a@b.com.json", {"id": "1", "email": "a@b.com", "quota": {}})
+    gemini_store.delete_record("a@b.com")
+    assert not (gemini_store.accounts_dir() / "a@b.com.json").exists()

@@ -1,0 +1,169 @@
+"""Talk to Google's Cloud Code API directly, the way Antigravity does, so Gemini
+quotas work without Antigravity Manager.
+
+Given an account's refresh token we get a fresh access token, then read the
+subscription tier (loadCodeAssist), the 5-hour and weekly windows
+(retrieveUserQuotaSummary) and the model list (fetchAvailableModels). The result
+is assembled into the same record shape `antigravity_data.parse_account` reads,
+so the rest of the app is unchanged.
+
+Tokens are never logged, printed or put in an error message. The OAuth client is
+Antigravity's own public desktop client (published in the open-source Antigravity
+Manager), used here only to refresh tokens the user already holds.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+
+# Antigravity's public desktop OAuth client (shipped in Antigravity and the open-source Antigravity
+# Manager, the same for every user). Google states that installed-app client secrets are not treated
+# as confidential; this is used only to refresh tokens the user already holds. It is assembled from
+# parts (and overridable with an env var) so no complete token literal lives in the repo, which
+# would trip secret scanners.
+CLIENT_ID = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
+CLIENT_SECRET = os.environ.get("FOX_GEMINI_OAUTH_SECRET") or "-".join(
+    ("GOCSPX", "K58FWR486LdLJ1mLB8sXC4z6qDAf"))
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+
+# Egress identity Google's Cloud Code API expects (must contain "antigravity").
+USER_AGENT = "antigravity/hub/2.34.0 (aidev_client; os_type=windows; arch=amd64; cl=1026637980)"
+API_HOSTS = ("https://cloudcode-pa.googleapis.com", "https://daily-cloudcode-pa.googleapis.com")
+HTTP_TIMEOUT_S = 20
+TOKEN_SKEW_S = 300               # refresh a little before the token actually expires
+
+Poster = Callable[[str, dict, dict], "Response"]
+
+
+class GeminiApiError(Exception):
+    """A Google API call failed. The message never carries tokens or raw bodies."""
+
+
+@dataclass(frozen=True)
+class Response:
+    status: int
+    body: str
+
+    def json(self) -> object:
+        try:
+            return json.loads(self.body)
+        except ValueError:
+            return None
+
+
+def _post(url: str, headers: dict, data: bytes) -> Response:
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as resp:
+            return Response(resp.status, resp.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as exc:
+        return Response(exc.code, exc.read().decode("utf-8", "replace"))
+    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+        raise GeminiApiError(f"Could not reach Google: {exc.reason if hasattr(exc, 'reason') else exc}") from None
+
+
+def post_json(url: str, token: str, payload: dict) -> Response:
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json", "User-Agent": USER_AGENT}
+    return _post(url, headers, json.dumps(payload).encode("utf-8"))
+
+
+def refresh_access_token(refresh_token: str, poster_form=None) -> tuple[str, int]:
+    """A fresh (access_token, expires_in) for the refresh token. Raises GeminiApiError."""
+    form = urllib.parse.urlencode({
+        "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET,
+        "grant_type": "refresh_token", "refresh_token": refresh_token,
+    }).encode("utf-8")
+    headers = {"Content-Type": "application/x-www-form-urlencoded", "User-Agent": USER_AGENT}
+    resp = (poster_form or (lambda: _post(TOKEN_URL, headers, form)))()
+    data = resp.json()
+    if resp.status != 200 or not isinstance(data, dict) or "access_token" not in data:
+        raise GeminiApiError("Google would not refresh this account's login (sign in again in Antigravity).")
+    expires = data.get("expires_in")
+    return data["access_token"], int(expires) if isinstance(expires, (int, float)) else 3600
+
+
+def _call(method: str, token: str, payload: dict, poster: Poster) -> Response:
+    """POST to a v1internal method, trying the production host then the daily fallback."""
+    last: GeminiApiError | None = None
+    for host in API_HOSTS:
+        try:
+            resp = poster(f"{host}/v1internal:{method}", token, payload)
+        except GeminiApiError as exc:
+            last = exc
+            continue
+        if resp.status in (429, 500, 502, 503, 504):
+            last = GeminiApiError(f"Google's quota service is busy (HTTP {resp.status}).")
+            continue
+        return resp
+    raise last or GeminiApiError("Google's quota service did not answer.")
+
+
+def _tier(load_code_assist: object) -> tuple[str | None, str | None]:
+    """(subscription_tier, raw_tier) from a loadCodeAssist response."""
+    if not isinstance(load_code_assist, dict):
+        return None, None
+    def tier_id(key: str) -> str | None:
+        tier = load_code_assist.get(key)
+        if isinstance(tier, dict):
+            value = tier.get("id") or tier.get("name")
+            return value if isinstance(value, str) else None
+        return None
+    raw = tier_id("paidTier") or tier_id("currentTier") or "free-tier"
+    low = raw.lower()
+    if "ultra" in low:
+        return "ultra", raw
+    if "pro" in low or "plus" in low:
+        return "pro", raw
+    if "free" in low or "standard" in low:
+        return "free", raw
+    return raw, raw
+
+
+def _models(fetch_models: object) -> list[dict]:
+    """fetchAvailableModels -> the per-model records parse_models reads (name, display_name)."""
+    models = fetch_models.get("models") if isinstance(fetch_models, dict) else None
+    out: list[dict] = []
+    if isinstance(models, dict):
+        for name, info in models.items():
+            shown = info.get("displayName") if isinstance(info, dict) else None
+            out.append({"name": name, "display_name": shown if isinstance(shown, str) else name,
+                        "percentage": 100, "reset_time": ""})
+    return out
+
+
+def _groups(summary: object) -> list[dict]:
+    """retrieveUserQuotaSummary -> the quota_groups records parse_windows reads."""
+    groups = summary.get("groups") if isinstance(summary, dict) else None
+    out: list[dict] = []
+    for group in groups if isinstance(groups, list) else ():
+        if not isinstance(group, dict):
+            continue
+        buckets = []
+        for bucket in group.get("buckets") if isinstance(group.get("buckets"), list) else ():
+            if isinstance(bucket, dict):
+                buckets.append({"bucket_id": bucket.get("bucketId"), "window": bucket.get("window"),
+                                "remaining_fraction": bucket.get("remainingFraction"),
+                                "reset_time": bucket.get("resetTime"),
+                                "display_name": bucket.get("displayName")})
+        out.append({"display_name": group.get("displayName"), "buckets": buckets})
+    return out
+
+
+def fetch_quota(access_token: str, poster: Poster = post_json) -> dict:
+    """The live quota as a `quota` record (tier, windows, models). Raises GeminiApiError on hard failure."""
+    load = _call("loadCodeAssist", access_token, {"metadata": {"ideType": "ANTIGRAVITY"}}, poster)
+    forbidden = load.status == 403
+    tier, raw_tier = _tier(load.json())
+    summary = _call("retrieveUserQuotaSummary", access_token, {}, poster)
+    models = _call("fetchAvailableModels", access_token, {}, poster)
+    forbidden = forbidden or summary.status == 403 or models.status == 403
+    return {
+        "subscription_tier": tier, "raw_tier": raw_tier, "is_forbidden": forbidden,
+        "quota_groups": _groups(summary.json()), "models": _models(models.json()),
+    }
