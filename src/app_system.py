@@ -212,9 +212,7 @@ class SystemMixin:
         release = self.app_release
         return SettingsState(settings=self.settings, autostart=autostart, has_tray=self.has_tray,
                              accounts=accounts, models=auto_rule.model_names(self._accounts()),
-                             cswap_version=self.cswap_version, cswap_latest=self.cswap_latest,
-                             version_checking=self.version_checking, upgrading=self._upgrading(),
-                             can_update=self.services.start_upgrade is not None,
+                             cswap_version=self.cswap_version,
                              app_version=APP_VERSION, app_latest=release.version if release else None,
                              app_checking=self.app_checking, app_busy=self.app_busy,
                              app_can_update=self.services.app_release is not None)
@@ -230,8 +228,6 @@ class SystemMixin:
 
     def _settings_actions(self) -> dict:
         return {
-            "check_cswap": lambda: self._check_versions(force=True),
-            "update_cswap": self._ask_update_cswap,
             "check_app": lambda: self._check_app(force=True),
             "update_app": self._ask_update_app,
             "backup_accounts": self._ask_backup,
@@ -265,6 +261,8 @@ class SystemMixin:
             self._render()
             if key in SURFACE_KEYS:
                 self._update_surfaces()
+            if key in ("ag_auto_switch", "ag_auto_switch_pct"):
+                self._run_ag_auto()
             if key in AUTO_KEYS and self.snapshot is not None:
                 self._run_auto_rule(self.snapshot)
             if key == "app_updates" and value:
@@ -323,7 +321,7 @@ class SystemMixin:
 
     def _run_auto_rule(self, snap: Snapshot) -> None:
         """Switch away from the account in use when it fills up (see auto_rule)."""
-        if not self.settings.auto_switch or self.switching or self._login_running() or self._upgrading():
+        if not self.settings.auto_switch or self.switching or self._login_running():
             return
         now = datetime.now(timezone.utc)
         policy = self._auto_policy()
@@ -373,7 +371,7 @@ class SystemMixin:
             "pin": self.toggle_pin,
             "add": self._ask_add_account,
             "settings": self.open_settings,
-            "check_updates": self._check_all_updates,
+            "check_updates": lambda: self._check_app(force=True),
             "update": self._ask_update_app,
             "quit": self.quit,
         }

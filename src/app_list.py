@@ -174,7 +174,8 @@ class ListMixin:
             self.body.configure(scrollregion=(0, 0, bbox[2], bbox[3] + int(8 * self.s)))
 
     def _on_body_resize(self, event: tk.Event) -> None:
-        columns = max(1, (event.width - 2 * self.margin + self.gap) // (self.card_w + self.gap))
+        columns = 1 if self._fold_enabled() else \
+            max(1, (event.width - 2 * self.margin + self.gap) // (self.card_w + self.gap))
         self._draw_chrome()
         if columns != self.columns:
             self.columns = columns
@@ -278,10 +279,13 @@ class ListMixin:
         if self.columns > 1:
             return
         self.root.update_idletasks()
-        chrome = sum(w.winfo_reqheight() for w in (self.header, self.summary, self.toolbar))
+        folded = self.list_folded            # the gadget: only the card until it is clicked (app_fold)
+        bars = (self.summary,) if folded else (self.header, self.summary, self.toolbar)
+        chrome = sum(w.winfo_reqheight() for w in bars)
         if self.notice.winfo_manager():
             chrome += self.notice.winfo_reqheight()
-        wanted = self.inner.winfo_reqheight() + chrome + int(22 * self.s)
+        content = 0 if folded else self.inner.winfo_reqheight() + int(14 * self.s)
+        wanted = content + chrome + (0 if folded else int(8 * self.s))     # the card has its own bottom pad
         if wanted != self.sized_for:
             self.sized_for = wanted
             self.wm.set_height(wanted)
@@ -291,11 +295,16 @@ class ListMixin:
         r = self.root
         r.bind("<F5>", lambda _e: self.refresh())
         r.bind("<Control-t>", lambda _e: self.toggle_pin())
-        r.bind("<Control-f>", lambda _e: self.search_entry.focus_set())
+        r.bind("<Control-f>", lambda _e: self._focus_search())
         r.bind("<Control-l>", lambda _e: self._toggle_view())
         r.bind("<Control-b>", lambda _e: self._switch_to_best())
         for n in range(1, MAX_KEY_ACCOUNTS + 1):
             r.bind(f"<Control-Key-{n}>", lambda _e, index=n - 1: self._switch_by_index(index))
+
+    def _focus_search(self) -> None:
+        if self.list_folded:
+            self._unfold_list()
+        self.search_entry.focus_set()
 
     def _switch_by_index(self, index: int) -> None:
         """Ctrl+1..9: switch to that account in your own order."""

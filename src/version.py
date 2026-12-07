@@ -2,5 +2,5 @@
 
 APP_VERSION = "1.2.0"
 # GitHub redirects a renamed repository, so update checks keep working under the old name.
-GITHUB_REPO = "hirannalaka19/Tool-CSSWAP"
+GITHUB_REPO = "hirannalaka19/FoX-Usage-Swap"
 RELEASE_ASSET = "FoXUsageSwap.exe"

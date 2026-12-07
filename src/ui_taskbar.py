@@ -42,7 +42,12 @@ from PIL import ImageGrab
 
 import monitors
 import ui_theme as t
+from program_icons import PROGRAM_NAMES, PROGRAM_OF
 from ui_logos import draw_logo
+from ui_plan import BADGE_PAD as PLAN_PAD
+from ui_plan import ICON_GAP as PLAN_GAP
+from ui_plan import ICON_SIZE as PLAN_ICON
+from ui_plan import draw_plan_icon
 from ui_shapes import put
 from ui_widgets import reset_canvas
 
@@ -98,6 +103,7 @@ class StripView:
     kind: str = "claude"               # whose logo leads it: "claude" or "gemini"
     where: str = ""                    # "VSCode · Claude Code", "Antigravity App · open"
     plan_kind: str = ""                # the plan's colours ("max", "gemini_pro", ...)
+    email: str = ""                    # the account's email, under the program in the rows at the top
     others: tuple[StripView, ...] = ()     # more accounts in use, drawn after this one (the Gemini one)
 
     def entries(self) -> tuple[StripView, ...]:
@@ -505,16 +511,20 @@ class TaskbarStrip(tk.Toplevel):
         return t.PALETTES["light" if brightness(self.colors.bg) >= LIGHT_FROM else "dark"]
 
     def _row_plan(self, view: StripView, x: float, cy: float) -> None:
-        """The plan in a small tinted pill (with the Gemini sparkle for Gemini plans)."""
+        """The plan in a small tinted pill with its icon, the same for Claude and Gemini plans."""
         s, f, pal = self.ui.s, self.ui.fonts, self._palette()
         fg_token, bg_token = t.PLAN_TOKENS.get(view.plan_kind, ("BRAND", "BRAND_SOFT"))
-        sparkle = view.kind == "gemini"
-        width = f.tiny.measure(view.plan) + (24 if sparkle else 12) * s
-        put(self.canvas, x, cy - 8 * s, self.ui.shapes.rounded(width, 16 * s, 8 * s, pal[bg_token]))
-        if sparkle:
-            draw_logo(self.canvas, self.ui, x + 5 * s, cy, "gemini", 10)
-        self.canvas.create_text(x + (17 if sparkle else 6) * s, cy, text=view.plan, anchor="w", fill=pal[fg_token],
-                                font=f.tiny)
+        label = view.plan.upper()
+        width = f.tiny.measure(label) + (2 * PLAN_PAD + PLAN_ICON + PLAN_GAP) * s
+        put(self.canvas, x, cy - 8 * s, self.ui.shapes.rounded(width, 16 * s, 5 * s, pal[bg_token]))
+        draw_plan_icon(self.canvas, self.ui, x + PLAN_PAD * s, cy, view.plan_kind, pal[fg_token])
+        self.canvas.create_text(x + (PLAN_PAD + PLAN_ICON + PLAN_GAP) * s, cy, text=label, anchor="w",
+                                fill=pal[fg_token], font=f.tiny)
+
+    def _plan_width(self, view: StripView) -> float:
+        if not view.plan:
+            return 0
+        return self.ui.fonts.tiny.measure(view.plan.upper()) + (2 * PLAN_PAD + PLAN_ICON + PLAN_GAP) * self.ui.s
 
     def _row_bars(self, view: StripView, x: float, right: float, cy: float) -> None:
         """5h and 7d as short bars with the figure after them; or the note when there are none."""
@@ -537,15 +547,16 @@ class TaskbarStrip(tk.Toplevel):
         h, cy = ROW_H * s, y + ROW_H * s / 2
         put(c, x, y, self.ui.shapes.rounded(w, h, 12 * s, t.mix(colors.bg, colors.text, 0.07)))
         put(c, x + 5 * s, y + h * 0.22, self.ui.shapes.rounded(3 * s, h * 0.56, 1.5 * s, pal[ROW_ACCENTS[view.kind]]))
-        draw_logo(c, self.ui, x + 15 * s, cy, view.kind, 30)
+        program_kind = PROGRAM_OF.get(view.kind, "vscode")
+        draw_logo(c, self.ui, x + 15 * s, cy, program_kind, 30)
         tx, bars_x, right = x + 55 * s, x + w - (BAR_W + 66) * s, x + w - 12 * s
-        plan_w = f.tiny.measure(view.plan) + 30 * s if view.plan else 0
-        name = t.ellipsize(f.name, view.name, bars_x - tx - 10 * s - plan_w)
-        c.create_text(tx, cy - 9 * s, text=name, anchor="w", fill=colors.text, font=f.name)
+        plan_w = self._plan_width(view) + 7 * s if view.plan else 0
+        title = t.ellipsize(f.name, PROGRAM_NAMES[program_kind], bars_x - tx - 10 * s - plan_w)
+        c.create_text(tx, cy - 9 * s, text=title, anchor="w", fill=colors.text, font=f.name)
         if view.plan:
-            self._row_plan(view, tx + f.name.measure(name) + 7 * s, cy - 9 * s)
-        c.create_text(tx, cy + 11 * s, text=t.ellipsize(f.small, view.where, bars_x - tx - 10 * s), anchor="w",
-                      fill=colors.muted, font=f.small)
+            self._row_plan(view, tx + f.name.measure(title) + 7 * s, cy - 9 * s)
+        c.create_text(tx, cy + 11 * s, text=t.ellipsize(f.small, view.email or view.name, bars_x - tx - 10 * s),
+                      anchor="w", fill=colors.muted, font=f.small)
         self._row_bars(view, bars_x, right, cy)
 
     def _draw_rows(self, view: StripView) -> None:

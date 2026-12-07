@@ -10,10 +10,12 @@ to sign in) and switches between them by rewriting Antigravity's own login.
 
 from __future__ import annotations
 
+import math
 import threading
 import tkinter as tk
 from datetime import datetime, timezone
 
+import ag_auto
 import antigravity_data as ag
 import in_use
 import ui_theme as t
@@ -27,7 +29,7 @@ from app_list import ICON_ADD
 from ui_ag_card import AgCardView, AntigravityCard, AntigravityRow, uses
 from ui_card import CardActions
 from ui_details import DetailActions
-from ui_now import draw_now_card
+from ui_now import CARD_H, draw_now_card
 from ui_plan import draw_sparkle
 from ui_shapes import put
 from ui_widgets import MenuItem, PopupMenu, canvas_button, hover_bind, reset_canvas
@@ -38,6 +40,9 @@ PROVIDER_TIPS = {"all": "Show Claude and Gemini accounts", "claude": "Show Claud
                  "gemini": "Show Gemini accounts (Antigravity)"}
 FILTER_H = 32                    # the All / Claude / Antigravity switch above the search box
 GEMINI = "GEMINI"
+MAX_CARD_SCALE = 2.5             # the "In use now" card grows with the window up to this
+CARD_SCALE_STEP = 0.05
+TOOLBAR_ROOM = 120               # logical px kept for the filter and search when the list is open
 
 
 def _noop(*_args: object) -> None:
@@ -60,6 +65,7 @@ class AntigravityMixin:
     ag_message: tk.Canvas | None = None
     ag_loading = False
     ag_switching = False
+    last_ag_switch_at: datetime | None = None
 
     # ----- loading -----
     def _start_antigravity_load(self) -> None:
@@ -83,6 +89,23 @@ class AntigravityMixin:
         self.antigravity = state
         if changed and self.snapshot is not None:
             self._render()
+        self._run_ag_auto()
+
+    def _run_ag_auto(self) -> None:
+        """Gemini auto-switch: move Antigravity off its account when that one fills up (see ag_auto)."""
+        if not self.settings.ag_auto_switch or self.ag_switching or self.antigravity is None:
+            return
+        now = datetime.now(timezone.utc)
+        decision = ag_auto.decide(self.antigravity, now, float(self.settings.ag_auto_switch_pct),
+                                  self.last_ag_switch_at)
+        if decision.action == "switch":
+            self.last_ag_switch_at = now
+            target = decision.target
+            self._ag_switch_now(target, success=f"Auto-switch: Antigravity now uses {target.email} "
+                                                f"({decision.reason}). Reopen Antigravity if it does not follow.")
+        elif decision.action == "stuck":
+            self._notify_once(decision.key, f"Antigravity auto-switch: {decision.reason}, and no other "
+                                            "Gemini account has room right now.")
 
     # ----- what is shown -----
     def _ag_available(self) -> bool:
@@ -189,21 +212,25 @@ class AntigravityMixin:
         best = self._account_by_number(recommend(self._accounts(), now) or -1)
         auto_on, auto_pct = self.settings.auto_switch, self.settings.auto_switch_pct
         claude = in_use.claude_in_use(self._active_account(), best, now,
-                                      f"VSCode · auto at {auto_pct}%" if auto_on else "VSCode · auto off")
-        gemini = in_use.gemini_in_use(self.antigravity, now)
+                                      f"auto at {auto_pct}%" if auto_on else "auto off")
+        ag_on, ag_pct = self.settings.ag_auto_switch, self.settings.ag_auto_switch_pct
+        gemini = in_use.gemini_in_use(self.antigravity, now, f"auto at {ag_pct}%" if ag_on else "auto off")
         ag_best = ag.recommend(self.antigravity, now)
-        if not self._changed("summary", (claude, gemini, best.number if best else None,
+        if not self._changed("summary", (claude, gemini, best.number if best else None, self.list_folded,
                                          ag_best.email if ag_best else None, self.settings.main_email)):
             return
         c, s = self.summary, self.s
         reset_canvas(c)
-        width = self._view_width() - 2 * self.margin
-        c.configure(height=int(draw_now_card(c, self.ui, self.margin, 0, width, (claude, gemini)) + 8 * s))
+        margin = self._card_margin()
+        width = self._view_width() - 2 * margin
+        ui = self._card_ui(self._card_scale())
+        gap = 0 if self.list_folded else 8 * s              # the gadget is the card, edge to edge
+        c.configure(height=int(draw_now_card(c, ui, margin, 0, width, (claude, gemini)) + gap))
         if best is not None:
-            hover_bind(c, "best", tip=f"Click to switch Claude to {best.name} (Ctrl+B)")
+            hover_bind(c, "best", tip=f"Click to switch Claude to {best.email} (Ctrl+B)")
             c.tag_bind("best", "<ButtonRelease-1>", lambda _e: self._ask_switch(best))
         if ag_best is not None:
-            hover_bind(c, "agbest", tip=f"Click to switch Antigravity to {ag_best.name}")
+            hover_bind(c, "agbest", tip=f"Click to switch Antigravity to {ag_best.email}")
             c.tag_bind("agbest", "<ButtonRelease-1>", lambda _e: self._ask_ag_switch(ag_best))
         main = self._main_account()
         main_note = f", main account {main.name}" if main else ""
@@ -211,8 +238,32 @@ class AntigravityMixin:
                    else f"Click to switch automatically at {auto_pct}% of the 5-hour limit")
         c.tag_bind("auto", "<ButtonRelease-1>", lambda _e: self.apply_setting("auto_switch", not auto_on))
         state = self.antigravity
-        signed_in = ", ".join(f"{h.label}: {h.email}" for h in state.hosts if h.email) if state else ""
+        signed_in = ", ".join(f"{h.label}: {h.email}" + (" (open)" if h.running else "")
+                              for h in state.hosts if h.email) if state else ""
         hover_bind(c, "agnow", tip=signed_in or "No Antigravity program is signed in", cursor="arrow")
+        hover_bind(c, "agauto", tip=f"Gemini auto-switch on at {ag_pct}% of 5h. Click to turn off" if ag_on
+                   else f"Click to switch Gemini automatically at {ag_pct}% of the 5-hour limit")
+        c.tag_bind("agauto", "<ButtonRelease-1>", lambda _e: self.apply_setting("ag_auto_switch", not ag_on))
+
+    def _card_scale(self) -> float:
+        """How much bigger than normal the card is drawn: it grows with the window's width, as far as
+        the screen's height allows, in steps of CARD_SCALE_STEP."""
+        scale = min(self._view_width() / self.win_w, MAX_CARD_SCALE)
+        room = self.wm.max_height() if getattr(self, "wm", None) is not None else None
+        if room is not None:
+            others = self.header.winfo_reqheight() + int((TOOLBAR_ROOM if not self.list_folded else 0) * self.s)
+            scale = min(scale, (room - others) / ((CARD_H + 8) * self.s))
+        return max(1.0, math.floor(scale / CARD_SCALE_STEP) * CARD_SCALE_STEP)
+
+    def _card_ui(self, scale: float) -> t.Ui:
+        """Fonts and pixel scale for the card at `scale` times its normal size (cached per size)."""
+        if scale == 1.0:
+            return self.ui
+        ui = self.card_uis.get(scale)
+        if ui is None:
+            fonts = t.load_fonts(self.root, float(self.settings.zoom) * scale)
+            ui = self.card_uis[scale] = t.Ui(self.shapes, fonts, self.s * scale)
+        return ui
 
     def _draw_provider_filter(self, c: tk.Canvas, y: float, right: float) -> float:
         """All / Claude / Gemini; returns the height used."""
@@ -256,12 +307,18 @@ class AntigravityMixin:
         if self.ag_switching:
             self.toast.show("A Gemini switch is already in progress", "info")
             return
-        self.ag_switching = True
         self.toast.show(f"Switching {where} to {acct.name}…", "info")
+        self._ag_switch_now(acct)
+
+    def _ag_switch_now(self, acct: AgAccount, success: str | None = None) -> None:
+        """Switch in the background; the result comes back as a toast (a notification when hidden)."""
+        target = self.settings.ag_target
+        where = ag.TARGET_LABELS.get(target, target)
+        self.ag_switching = True
 
         def work() -> SwitchResult:
             ag.switch(acct, target)
-            return SwitchResult(True, f"{where} now uses {acct.name}")
+            return SwitchResult(True, success or f"{where} now uses {acct.name}")
 
         self._background("gemini switch", work, kind="ag_switched")
 

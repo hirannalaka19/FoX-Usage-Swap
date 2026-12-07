@@ -17,6 +17,8 @@ Starting it a second time brings the running copy forward instead.
 
 from __future__ import annotations
 
+import gc
+import os
 import sys
 import time
 import tkinter as tk
@@ -57,7 +59,7 @@ def services(instance: SingleInstance, start_hidden: bool) -> Services:
     return Services(
         load=default_load, load_antigravity=antigravity_data.Loader(),
         single_instance=instance, start_hidden=start_hidden,
-        versions=cswap_version.check, start_upgrade=cswap_version.start_upgrade,
+        versions=cswap_version.installed_version,
         app_release=lambda: self_update.fetch_latest(GITHUB_REPO, RELEASE_ASSET),
         app_download=lambda release, progress: self_update.download(release, progress=progress),
         app_swap=((lambda new_exe, sha256: self_update.start_swap(new_exe, sha256=sha256))
@@ -87,6 +89,10 @@ def main() -> None:
     start_hidden = START_HIDDEN_FLAG in args and tray_available()
     t.enable_dpi_awareness()
     t.set_app_id()
+    # Python's cycle collector runs in whichever thread happens to allocate. If it frees a Tk font or
+    # image in a worker thread, that thread touches Tcl, and Tcl can panic when the thread ends
+    # ("called Tcl_Close on channel with refCount > 0"). The app collects on the Tk thread instead.
+    gc.disable()
     root = tk.Tk()
     root.withdraw()
     app = FoxUsageSwapApp(root, services(instance, start_hidden))
@@ -101,6 +107,10 @@ def main() -> None:
         root.mainloop()
     finally:
         instance.release()
+    # Everything is saved by now (quit() writes the settings). Leave without Python's and Tcl's own
+    # shutdown: with the tray, hotkey and loader threads still around, tearing Tcl down at exit can
+    # abort with a "Fatal Error" box ("alloc: invalid block", "Tcl_Close on channel ...").
+    os._exit(0)
 
 
 if __name__ == "__main__":

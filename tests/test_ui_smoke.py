@@ -199,14 +199,14 @@ def test_settings_dialog_applies_changes(root):
 def test_settings_dialog_draws_every_section_and_runs_actions(root):
     calls = []
     state = SettingsState(cfg.AppSettings(), autostart=False, has_tray=True, accounts=(("a@example.com", "work"),),
-                          models=("Fable",), cswap_version="1.4.0", cswap_latest="1.5.0", app_version="1.1.0",
+                          models=("Fable",), cswap_version="1.4.0", app_version="1.1.0",
                           app_latest="1.2.0", app_can_update=True)
     dialog = SettingsDialog(root, make_ui(root), lambda: state, lambda key, value: calls.append(key), section=5)
     for index in range(len(SECTIONS)):
         dialog.select(index)
         assert dialog.section == index
     assert app_caption(state) == "1.1.0 installed · 1.2.0 available"
-    assert version_caption(state) == "1.4.0 installed · 1.5.0 available"
+    assert version_caption(state) == "1.4.0 installed · update it yourself: uv tool upgrade claude-swap"
     assert app_caption(SettingsState(cfg.AppSettings(), False, True, app_version="1.1.0",
                                      app_busy="Downloading the update… 40%")) == "Downloading the update… 40%"
     dialog._change("backup_accounts", None)

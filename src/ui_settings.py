@@ -10,7 +10,7 @@ import app_settings as cfg
 import monitors
 import ui_icons as icons
 import ui_theme as t
-from cswap_version import is_newer
+from cswap_version import UPGRADE_HINT, is_newer
 from system_integration import HOTKEY_BEST_TEXT, HOTKEY_TEXT
 from ui_shapes import hold, put
 from ui_widgets import MenuItem, PopupMenu, canvas_button, draw_segmented, draw_toggle, hover_bind, reset_canvas
@@ -28,10 +28,6 @@ class SettingsState:
     accounts: tuple[tuple[str, str], ...] = ()     # (email, name) for the main-account choice
     models: tuple[str, ...] = ()                    # model limit names seen in your accounts
     cswap_version: str | None = None
-    cswap_latest: str | None = None
-    version_checking: bool = False
-    upgrading: bool = False
-    can_update: bool = True
     app_version: str = ""
     app_latest: str | None = None
     app_checking: bool = False
@@ -60,6 +56,7 @@ SECTIONS: tuple[tuple[str, tuple[Option, ...]], ...] = (
         Option("view", "Show", "Use the list button to change it any time",
                (("focus", "Account in use"), ("all", "All accounts"))),
         Option("compact", "Compact list", "One slim row per account"),
+        Option("fold_list", "List on click", "Just the In use now card until you click the window"),
         Option("provider", "Accounts to list", "VSCode: Claude · Antigravity: Gemini",
                (("all", "All"), ("claude", "VSCode"), ("gemini", "Antigravity"))),
     )),
@@ -91,6 +88,10 @@ SECTIONS: tuple[tuple[str, tuple[Option, ...]], ...] = (
                (("needed", "When needed"), ("reset", "When main resets"))),
         Option("auto_model", "Model you use", "Skips accounts where it is used up", kind="models"),
         Option("auto_leave_unknown", "Leave an unreadable account", "After 10 minutes without a usage reading"),
+        Option("ag_auto_switch", "Switch Gemini accounts automatically",
+               "Antigravity moves when its account fills up"),
+        Option("ag_auto_switch_pct", "Gemini: switch at 5-hour usage", "Or when the weekly limit is used up",
+               LEVELS),
     )),
     ("Accounts", (
         Option("signin_browser", "Sign in with my default browser", "Off: a link to open in a private window"),
@@ -116,20 +117,11 @@ def model_choices(models: tuple[str, ...]) -> list[tuple[object, str]]:
     return [("", "Any model"), *((name, name) for name in models)]
 
 
-def is_update(state: SettingsState) -> bool:
-    return is_newer(state.cswap_latest, state.cswap_version)
-
-
 def version_caption(state: SettingsState) -> str:
-    if state.upgrading:
-        return "Updating in the console window…"
+    """The installed cswap; FoX does not update it (update it with UPGRADE_HINT yourself)."""
     if not state.cswap_version:
-        return "Checking…" if state.version_checking else "Version unknown"
-    if is_update(state):
-        return f"{state.cswap_version} installed · {state.cswap_latest} available"
-    if state.cswap_latest:
-        return f"{state.cswap_version} · up to date"
-    return f"{state.cswap_version} installed"
+        return "Version unknown"
+    return f"{state.cswap_version} installed · update it yourself: {UPGRADE_HINT}"
 
 
 def app_caption(state: SettingsState) -> str:
@@ -262,15 +254,8 @@ class SettingsDialog(tk.Toplevel):
         return left
 
     def _draw_cswap_row(self, state: SettingsState, right: float, cy: float) -> float:
-        """'Check for updates', plus 'Update' when a newer cswap is out."""
-        busy = state.version_checking or state.upgrading
-        label = "Updating…" if state.upgrading else "Checking…" if state.version_checking else "Check for updates"
-        left = self._small_button(right, cy, label, "check-cswap", lambda: self._change("check_cswap", None),
-                                  enabled=not busy)
-        if is_update(state) and state.can_update and not state.upgrading:
-            left = self._small_button(left - 8 * self.ui.s, cy, f"Update to {state.cswap_latest}", "update-cswap",
-                                      lambda: self._change("update_cswap", None), primary=True)
-        return left
+        """No buttons: FoX only shows which cswap is installed."""
+        return right
 
     def _draw_app_row(self, state: SettingsState, right: float, cy: float) -> float:
         busy = state.app_checking or bool(state.app_busy)

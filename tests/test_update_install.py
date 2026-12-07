@@ -534,7 +534,7 @@ def test_everything_the_exe_bundles_is_where_the_build_looks():
     assert all(path.exists() for path in (*build_exe.DATA_FILES, *build_exe.DATA_FOLDERS))
     assert {path.name for path in build_exe.DATA_FILES} == {"logo.png", "logo.ico", "claude.png", "gemini.png",
                                                           "account_login.ps1",
-                                                          "cswap_upgrade.ps1", "app_update.ps1"}
+                                                          "app_update.ps1"}
     for name in ("logo.png", "logo.ico", "fonts", "app_update.ps1", "account_login.ps1"):
         assert resources.resource_path(name).exists(), name                  # found from source, too
     assert build_exe.build_command()[-1].endswith("FoXUsageSwap.pyw")

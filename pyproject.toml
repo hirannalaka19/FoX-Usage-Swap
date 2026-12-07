@@ -11,9 +11,9 @@ dynamic = ["version"]          # src/version.py, APP_VERSION
 dependencies = ["pillow>=10", "pystray>=0.19"]
 
 [project.urls]
-Homepage = "https://github.com/hirannalaka19/Tool-CSSWAP"
-Releases = "https://github.com/hirannalaka19/Tool-CSSWAP/releases"
-Issues = "https://github.com/hirannalaka19/Tool-CSSWAP/issues"
+Homepage = "https://github.com/hirannalaka19/FoX-Usage-Swap"
+Releases = "https://github.com/hirannalaka19/FoX-Usage-Swap/releases"
+Issues = "https://github.com/hirannalaka19/FoX-Usage-Swap/issues"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

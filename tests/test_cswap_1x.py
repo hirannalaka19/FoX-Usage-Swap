@@ -114,54 +114,6 @@ def test_version_comparisons():
     assert not cv.older_than(None, "1.3.0")
 
 
-UPDATES_SECTION = 5
-
-
-def write_cache(path, timestamp, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"timestamp": timestamp, "data": data}), encoding="utf-8")
-
-
-def test_latest_version_prefers_cswaps_own_cache(tmp_path):
-    now = time.time()
-    write_cache(cv.cswap_cache_path(tmp_path), now - 3600, "1.5.0")
-    asked = []
-    found = cv.latest_version(home=tmp_path, own_cache=tmp_path / "own.json", now=now,
-                              ask_pypi=lambda: asked.append(1) or "9.9.9")
-    assert found == "1.5.0" and asked == []
-
-
-def test_latest_version_asks_pypi_once_a_day_when_cswaps_cache_is_stale(tmp_path):
-    now = time.time()
-    write_cache(cv.cswap_cache_path(tmp_path), now - 10 * 86400, "1.0.0")
-    asked = []
-    pypi = lambda: asked.append(1) or "1.6.0"  # noqa: E731
-    own = tmp_path / "own.json"
-    assert cv.latest_version(home=tmp_path, own_cache=own, now=now, ask_pypi=pypi) == "1.6.0"
-    assert cv.latest_version(home=tmp_path, own_cache=own, now=now + 60, ask_pypi=pypi) == "1.6.0"
-    assert asked == [1]                                           # second call used the app's own cache
-    assert cv.latest_version(home=tmp_path, own_cache=own, now=now + 60, ask_pypi=pypi, force=True) == "1.6.0"
-    assert asked == [1, 1]                                        # "Check for updates" always asks
-
-
-def test_failed_lookup_waits_a_day_and_falls_back(tmp_path):
-    now = time.time()
-    own = tmp_path / "own.json"
-    assert cv.latest_version(home=tmp_path, own_cache=own, now=now, ask_pypi=lambda: None) is None
-    assert cv.latest_version(home=tmp_path, own_cache=own, now=now + 5, ask_pypi=lambda: "2.0.0") is None
-    write_cache(cv.cswap_cache_path(tmp_path), now, "1.4.0")
-    assert cv.latest_version(home=tmp_path, own_cache=own, now=now, ask_pypi=lambda: None, force=True) == "1.4.0"
-
-
-def test_upgrade_command_uses_the_script(monkeypatch):
-    cmd = cv.upgrade_command(("uv", r"C:\u\uv.exe"), r"C:\b\cswap.exe")
-    assert cmd[cmd.index("-File") + 1].endswith("cswap_upgrade.ps1")
-    assert cmd[cmd.index("-Tool") + 1] == "uv" and cmd[cmd.index("-ToolPath") + 1] == r"C:\u\uv.exe"
-    monkeypatch.setattr(cv, "upgrade_tool", lambda: None)
-    with pytest.raises(cv.CswapError):
-        cv.start_upgrade()
-
-
 def test_installed_version_from_cswap(monkeypatch):
     class Proc:
         stdout, stderr = "cswap 1.4.0\n", ""
@@ -173,17 +125,10 @@ def test_installed_version_from_cswap(monkeypatch):
     assert cv.installed_version() is None
 
 
-# ---------- the app: check and update ----------
+# ---------- the app: reads the version, never updates cswap ----------
 
 tk = pytest.importorskip("tkinter")
-
-
-class FakeConsole:
-    def __init__(self):
-        self.returncode = None
-
-    def poll(self):
-        return self.returncode
+UPDATES_SECTION = 5
 
 
 @pytest.fixture
@@ -192,28 +137,23 @@ def make_app(tmp_path, monkeypatch):
     monkeypatch.setattr(error_log, "log_path", lambda: tmp_path / "app.log")
     created = []
 
-    def build(versions, rows=None):
+    def build(version, rows=None):
         try:
             root = tk.Tk()
         except tk.TclError:
             pytest.skip("no display")
         root.withdraw()
-        state = {"versions": versions, "checks": [], "loads": 0, "consoles": []}
+        state = {"version": version, "reads": 0}
 
-        def check(force):
-            state["checks"].append(force)
-            return state["versions"]
+        def read():
+            state["reads"] += 1
+            return state["version"]
 
         def load():
-            state["loads"] += 1
             return snap(*(rows or (row(2, "a", active=True), row(3, "b"))))
 
-        def start_upgrade():
-            state["consoles"].append(FakeConsole())
-            return state["consoles"][-1]
-
         app = FoxUsageSwapApp(root, Services(load=load, settings_path=tmp_path / "s.json", history_path=tmp_path / "h.jsonl",
-                                         tray=False, system_features=False, versions=check, start_upgrade=start_upgrade))
+                                         tray=False, system_features=False, versions=read))
         app.state = state
         created.append(app)
         return app
@@ -232,54 +172,39 @@ def pump(app, until, seconds=5.0):
     assert until(), "condition never became true"
 
 
-def toast_text(app):
-    c = app.toast.canvas
-    return " ".join(c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text")
-
-
-def test_update_notice_and_update_flow_pauses_cswap_calls(make_app):
-    app = make_app(("1.4.0", "1.5.0"))
-    pump(app, lambda: app.snapshot is not None and app.cswap_latest == "1.5.0")
-    notice = next(n for n in app._notices() if n.action == "Update")
-    assert "1.5.0 is available (you have 1.4.0)" in notice.text
-    notice.command()
-    dialog = [w for w in app.root.winfo_children() if w.winfo_class() == "Toplevel" and hasattr(w, "_confirm")][-1]
-    dialog._confirm()
-    assert app._upgrading() and len(app.state["consoles"]) == 1
-    loads = app.state["loads"]
-    app.refresh()                                                  # paused while cswap is being replaced
-    assert app.state["loads"] == loads and app.status == "Updating cswap…"
-    app.state["versions"] = ("1.5.0", "1.5.0")
-    app.state["consoles"][0].returncode = 0
-    pump(app, lambda: app.cswap_version == "1.5.0" and app.state["loads"] > loads)
-    assert not app.update_available() and not any(n.action == "Update" for n in app._notices())
-
-
-def test_check_for_updates_button_reports_the_result(make_app):
-    app = make_app(("1.4.0", "1.4.0"))
+def test_the_installed_version_is_read_once_and_nothing_is_updated(make_app):
+    app = make_app("1.4.0")
     pump(app, lambda: app.cswap_version == "1.4.0")
-    app.open_settings()
-    app.settings_dialog._change("check_cswap", None)
-    pump(app, lambda: not app.version_checking and app.state["checks"][-1] is True)
-    assert "1.4.0 is the newest version" in toast_text(app)
+    assert app.state["reads"] == 1
+    assert not hasattr(app, "update_available") and not hasattr(app, "_start_upgrade")
+    assert not hasattr(cv, "latest_version") and not hasattr(cv, "start_upgrade")
     from ui_settings import version_caption
-    assert version_caption(app.settings_state()) == "1.4.0 · up to date"
-    app.settings_dialog.destroy()
+    assert version_caption(app.settings_state()) == f"1.4.0 installed · update it yourself: {cv.UPGRADE_HINT}"
 
 
-def test_settings_row_offers_update_when_newer(make_app):
-    app = make_app(("1.4.0", "1.6.0"))
-    pump(app, lambda: app.cswap_latest == "1.6.0")
+def test_a_too_old_cswap_shows_a_notice_without_a_button(make_app):
+    app = make_app("1.3.9")
+    pump(app, lambda: app.cswap_version == "1.3.9")
+    notice = next(n for n in app._notices() if "too old" in n.text)
+    assert not notice.action and cv.UPGRADE_HINT in notice.text
+
+
+def test_settings_row_has_no_cswap_buttons(make_app):
+    app = make_app("1.4.0")
+    pump(app, lambda: app.cswap_version == "1.4.0")
     app.open_settings(section=UPDATES_SECTION)
-    texts = [app.settings_dialog.canvas.itemcget(i, "text") for i in app.settings_dialog.canvas.find_all()
-             if app.settings_dialog.canvas.type(i) == "text"]
-    assert "Update to 1.6.0" in texts and "1.4.0 installed · 1.6.0 available" in texts
+    c = app.settings_dialog.canvas
+    tags = {tag for i in c.find_all() for tag in c.gettags(i)}
+    assert not {"check-cswap", "update-cswap"} & tags
     app.settings_dialog.destroy()
 
 
-def test_tray_check_and_unreadable_version(make_app):
-    app = make_app((None, None))
-    pump(app, lambda: app.version_checked_at is not None)
-    app._handle_tray(("check_updates",))
-    pump(app, lambda: app.state["checks"][-1] is True and not app.version_checking)
-    assert "Could not run cswap" in toast_text(app) and not app.update_available()
+def test_an_unreadable_version_is_shown_as_unknown(make_app):
+    app = make_app(None)
+    pump(app, lambda: app.state["reads"] == 1)
+    for _ in range(10):
+        app.root.update()
+        time.sleep(0.01)
+    from ui_settings import version_caption
+    assert app.cswap_version is None and version_caption(app.settings_state()) == "Version unknown"
+    assert not app.cswap_too_old()

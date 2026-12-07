@@ -11,6 +11,7 @@ so the default loader stays quiet, and `gemini_store` IO is pointed at a temp
 folder; a test that needs accounts injects its own `load_antigravity`.
 """
 
+import gc
 import sys
 from pathlib import Path
 
@@ -45,3 +46,15 @@ def isolate_gemini_store(monkeypatch, tmp_path):
     monkeypatch.setattr(gemini_store, "gemini_dir", lambda: tmp_path / "dot-gemini")
     monkeypatch.setattr(gemini_store, "tools_accounts_dir", lambda: tmp_path / "tools" / "accounts")
     monkeypatch.setattr(gemini_store, "antigravity_running", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def collect_on_the_main_thread():
+    """As in the app: no automatic cycle collection, which could free Tk objects in a worker thread
+    and make Tcl panic when that thread ends. Collect here, on the test's (main) thread."""
+    was_enabled = gc.isenabled()
+    gc.disable()
+    yield
+    gc.collect()
+    if was_enabled:
+        gc.enable()

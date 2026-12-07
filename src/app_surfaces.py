@@ -36,9 +36,10 @@ def gemini_strip_view(state: AgState | None, now: datetime) -> StripView | None:
     where = f"Antigravity {host.short}" + (" · open" if host.running else "")
     acct = state.in_use()
     if acct is None:
-        return StripView(host.email, None, (), "not in FoX's list yet", kind="gemini", where=where)
+        return StripView(host.email, None, (), "not in FoX's list yet", kind="gemini", where=where, email=host.email)
     plan = acct.plan.label if acct.plan is not None else ""
-    look = {"kind": "gemini", "where": where, "plan_kind": acct.plan.kind if acct.plan is not None else ""}
+    look = {"kind": "gemini", "where": where, "plan_kind": acct.plan.kind if acct.plan is not None else "",
+            "email": acct.email}
     if acct.blocked:
         return StripView(acct.name, None, (), "blocked", plan, **look)
     if not acct.windows:
@@ -225,7 +226,8 @@ class SurfacesMixin:
             return StripView(t.APP_NAME, None, (), "no account in use")
         pct, _label = self._gauge(now)
         plan = active.plan.label if active.plan is not None else ""
-        look = {"where": CLAUDE_WHERE, "plan_kind": active.plan.kind if active.plan is not None else ""}
+        look = {"where": CLAUDE_WHERE, "plan_kind": active.plan.kind if active.plan is not None else "",
+                "email": active.email}
         if active.needs_relogin:
             return StripView(active.name, None, (), "sign in again", plan, **look)
         if active.status != "ok" or not active.windows:
