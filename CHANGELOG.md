@@ -6,6 +6,14 @@ All notable changes to FoX Usage Swap. The format follows
 
 ## [Unreleased]
 
+### Added
+- Antigravity accounts through Antigravity Manager (`am`): 5-hour and weekly quota, plan, the
+  models each account can use (and the ones its plan lacks), which account the Antigravity App,
+  IDE, plugin or CLI is signed in with, and a switch button (`am switch`).
+- An All / Claude / Antigravity filter above the search box, and "Antigravity now" under the
+  summary. The default view shows the account in use of both.
+- Settings: Accounts to list, and which Antigravity program a switch changes.
+
 ### Changed
 - The repository now has a standard layout: app code in `src/`, logo, icon and fonts in `assets/`,
   build, release and demo tools in `scripts/`, the user guide in `docs/guide.md`.

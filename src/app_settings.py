@@ -26,6 +26,8 @@ QUIET_HOURS = ("off", "22-7", "23-6", "0-8")
 CLOSE_ACTIONS = ("ask", "tray", "quit")
 STRIP_PLACES = ("off", "taskbar", "top")
 MAIN_PRIORITIES = ("first", "last")     # same as auto_rule.PRIORITIES
+PROVIDERS = ("all", "claude", "antigravity")      # which accounts the list shows
+AG_TARGETS = ("all", "app", "ide", "cli", "plugin")   # same as antigravity_data.TARGETS
 MAX_MODEL_LEN = 40
 MAX_NOTE_LEN = 160
 MAX_NOTIFIED = 200
@@ -65,6 +67,8 @@ class AppSettings:
     strip: str = "off"                 # account in use on the right-most monitor: off / on its taskbar / at the top
     strip_gap: int | None = None       # its distance from the screen's right edge, in pixels
     app_updates: bool = True           # look for new versions of this app on GitHub
+    provider: str = "all"              # list Claude accounts, Antigravity accounts or both
+    ag_target: str = "all"             # Antigravity program a switch signs in again
     expanded: tuple[str, ...] = field(default_factory=tuple)   # account emails with details open
     order: tuple[str, ...] = field(default_factory=tuple)      # account emails, top first
     notified: tuple[str, ...] = field(default_factory=tuple)   # alert keys already announced
@@ -176,6 +180,8 @@ def from_dict(raw: object) -> AppSettings:
         strip=_choice(raw.get("strip"), STRIP_PLACES, "off"),
         strip_gap=_int_or_none(raw.get("strip_gap"), 0, 100_000),
         app_updates=raw.get("app_updates") is not False,
+        provider=_choice(raw.get("provider"), PROVIDERS, "all"),
+        ag_target=_choice(raw.get("ag_target"), AG_TARGETS, "all"),
         expanded=_email_list(raw.get("expanded")),
         order=_email_list(raw.get("order"), keep_order=True),
         notified=tuple(n for n in notified if isinstance(n, str))[-MAX_NOTIFIED:] if isinstance(notified, list) else (),

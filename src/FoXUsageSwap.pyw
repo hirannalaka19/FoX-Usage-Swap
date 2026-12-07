@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import antigravity_data  # noqa: E402
 import cswap_version  # noqa: E402
 import installer  # noqa: E402
 import self_update  # noqa: E402
@@ -54,7 +55,8 @@ def uninstall(args: list[str]) -> None:
 
 def services(instance: SingleInstance, start_hidden: bool) -> Services:
     return Services(
-        load=default_load, single_instance=instance, start_hidden=start_hidden,
+        load=default_load, load_antigravity=antigravity_data.Loader(),
+        single_instance=instance, start_hidden=start_hidden,
         versions=cswap_version.check, start_upgrade=cswap_version.start_upgrade,
         app_release=lambda: self_update.fetch_latest(GITHUB_REPO, RELEASE_ASSET),
         app_download=lambda release, progress: self_update.download(release, progress=progress),

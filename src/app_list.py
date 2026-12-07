@@ -20,6 +20,7 @@ from ui_shapes import put
 from ui_widgets import MenuItem, PopupMenu, canvas_button, reset_canvas
 
 SEARCH_DELAY_MS = 160
+TOOLBAR_H = 46                   # search, sort and view buttons; the provider filter adds its own row
 SEARCH_HINT = "Search accounts"
 MAX_KEY_ACCOUNTS = 9
 
@@ -81,12 +82,15 @@ class ListMixin:
 
     def _draw_toolbar(self) -> None:
         showing_all = self.settings.view == "all"
-        if not self._changed("toolbar", (self.settings.sort, self.settings.compact, showing_all)):
+        if not self._changed("toolbar", (self.settings.sort, self.settings.compact, showing_all,
+                                         self._ag_available(), self.settings.provider)):
             return
         c, s, f = self.toolbar, self.s, self.fonts
         reset_canvas(c)
         h = 34 * s
         right = self._view_width() - self.margin
+        top = self._draw_provider_filter(c, 0, right)        # All / Claude / Antigravity, when both exist
+        c.configure(height=int(TOOLBAR_H * s + top))
         compact = self.settings.compact
         toggles = [
             ("compact", ICON_LIST, compact, "Show full cards" if compact else "Compact list",
@@ -96,29 +100,30 @@ class ListMixin:
              self._toggle_view),
         ]
         for tag, icon, on, tip, command in toggles:
-            canvas_button(c, self.ui, (right - h, 0, right, h), tag=tag, icon=icon,
+            canvas_button(c, self.ui, (right - h, top, right, top + h), tag=tag, icon=icon,
                           fg=t.BRAND if on else t.MUTED, bg=t.BRAND_SOFT if on else t.SURFACE_2,
                           hover=t.BRAND_HOVER if on else t.SURFACE_3, tip=tip, command=command)
             right -= h + 6 * s
         label = view.SORT_LABELS[self.settings.sort]
         sw = f.small.measure(label) + 40 * s
         sort_x = right - sw
-        canvas_button(c, self.ui, (sort_x, 0, right, h), tag="sort", label=label, icon=ICON_SORT,
-                      fg=t.MUTED, font=f.small, tip="Sort accounts", command=lambda: self._open_sort_menu(sort_x))
+        canvas_button(c, self.ui, (sort_x, top, right, top + h), tag="sort", label=label, icon=ICON_SORT,
+                      fg=t.MUTED, font=f.small, tip="Sort accounts",
+                      command=lambda: self._open_sort_menu(sort_x, top))
         right -= sw + 6 * s
-        put(c, self.margin, 0, self.shapes.rounded(right - self.margin, h, 9 * s, t.SURFACE_2))
-        c.create_text(self.margin + 16 * s, h / 2, text=ICON_SEARCH, fill=t.FAINT, font=f.icon_small)
-        c.create_window(self.margin + 30 * s, h / 2, window=self.search_entry, anchor="w",
+        put(c, self.margin, top, self.shapes.rounded(right - self.margin, h, 9 * s, t.SURFACE_2))
+        c.create_text(self.margin + 16 * s, top + h / 2, text=ICON_SEARCH, fill=t.FAINT, font=f.icon_small)
+        c.create_window(self.margin + 30 * s, top + h / 2, window=self.search_entry, anchor="w",
                         width=max(20, right - self.margin - 40 * s), height=22 * s)
 
-    def _open_sort_menu(self, x: float) -> None:
+    def _open_sort_menu(self, x: float, top: float = 0) -> None:
         items = [
             MenuItem(ICON_SORT, label, lambda m=mode: self.apply_setting("sort", m),
                      t.BRAND if mode == self.settings.sort else None)
             for mode, label in view.SORT_LABELS.items()
         ]
         PopupMenu(self.root, self.ui, items, self.toolbar.winfo_rootx() + int(x),
-                  self.toolbar.winfo_rooty() + int(38 * self.s))
+                  self.toolbar.winfo_rooty() + int(top + 38 * self.s))
 
     # ----- which accounts are shown -----
     def _focus_mode(self) -> bool:
@@ -135,7 +140,8 @@ class ListMixin:
         return ordered
 
     def _has_overview(self) -> bool:
-        return len(self._accounts()) > 1 and not self.query and self._active_account() is not None
+        return (len(self._accounts()) > 1 and not self.query and self._active_account() is not None
+                and self._shows_claude())
 
     def _toggle_view(self) -> None:
         self.apply_setting("view", "focus" if self.settings.view == "all" else "all")
@@ -208,17 +214,19 @@ class ListMixin:
     def _cells(self) -> list[tk.Widget]:
         """Widgets of the list, in order."""
         cells: list[tk.Widget] = [self.rows[a.number] for a in self.shown]
+        ag_cells = self._ag_cells()
         accounts = self._accounts()
-        if not self.shown:
-            if accounts:
-                self._draw_message("No match", f"No account matches “{self.query}”. Press Esc to clear the search.")
-            else:
-                self._draw_message("No accounts yet", "Press + to add your first Claude account.")
+        if not self.shown and not self.ag_shown and self.query:
+            self._draw_message("No match", f"No account matches “{self.query}”. Press Esc to clear the search.")
+            cells.append(self.message)
+        elif not self.shown and not self.query and self._shows_claude() and not accounts and not ag_cells:
+            self._draw_message("No accounts yet", "Press + to add your first Claude account.")
             cells.append(self.message)
         if self._has_overview():
             self.overview.show(self._overview_view(datetime.now(timezone.utc)))
             cells.insert(1, self.overview)
-        if not self._focus_mode():
+        cells += ag_cells
+        if not self._focus_mode() and self._shows_claude():
             cells.append(self.add_button)
         return cells
 

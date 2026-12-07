@@ -1,0 +1,465 @@
+"""Antigravity accounts: reading `am` output (without keeping tokens), the loader,
+switching, and how the window lists and filters them next to the Claude accounts.
+
+No test runs the real Antigravity Manager: conftest makes `find_am` answer
+"not installed", and every `am` call here goes to a fake."""
+
+import json
+import subprocess
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import antigravity_data as ag  # noqa: E402
+import view  # noqa: E402
+from antigravity_data import AgState, AmError, Host  # noqa: E402
+
+NOW = datetime.now(timezone.utc)
+SECRET = "ya29.secret-access-token"
+
+
+def iso(delta: timedelta) -> str:
+    return (NOW + delta).isoformat().replace("+00:00", "Z")
+
+
+def raw_account(name="design", *, ident=None, tier="PRO", five_left=0.66, week_left=0.82, models=None, **extra):
+    models = models if models is not None else [
+        {"name": "gemini-4-hydrogen-high", "display_name": "Gemini 4 Hydrogen (High)", "percentage": 80,
+         "reset_time": iso(timedelta(hours=2))},
+        {"name": "gemini-4-hydrogen-tiered-high", "display_name": "Gemini 4 Hydrogen (High)", "percentage": 60,
+         "reset_time": iso(timedelta(hours=1))},
+        {"name": "gemini-3-flash", "display_name": "Gemini 3 Flash", "percentage": 100, "reset_time": ""},
+        {"name": "claude-opus-5-5-disabled", "display_name": "Claude Opus 5.5", "percentage": 100, "reset_time": ""},
+        {"name": "tab_flash_lite_preview", "display_name": None, "percentage": 100, "reset_time": ""},
+    ]
+    return {
+        "id": ident or f"id-{name}", "email": f"{name}@example.com", "name": name.title(), "priority": 50,
+        "token": {"access_token": SECRET, "refresh_token": "1//secret-refresh", "id_token": "secret-id"},
+        "device_profile": {"machine_id": "secret-machine"},
+        "quota": {"subscription_tier": tier, "raw_tier": "g1-pro-tier", "is_forbidden": False,
+                  "last_updated": int(NOW.timestamp()) - 60, "models": models,
+                  "quota_groups": [{"display_name": "Gemini Models", "buckets": [
+                      {"bucket_id": "gemini-weekly", "window": "weekly", "remaining_fraction": week_left,
+                       "reset_time": iso(timedelta(days=4))},
+                      {"bucket_id": "gemini-5h", "window": "5h", "remaining_fraction": five_left,
+                       "reset_time": iso(timedelta(hours=2))},
+                  ]}]},
+        "tags": [], "disabled": False, "banned": False, "validation_blocked": False, **extra,
+    }
+
+
+CURRENT = """\
+╭───────────────────────────┬─────────────────────┬──────────────────┬─────────────────────────────────────────────╮
+│ Target Host               ┆ Active Account      ┆ Running          ┆ Description                                 │
+╞═══════════════════════════╪═════════════════════╪══════════════════╪═════════════════════════════════════════════╡
+│ Antigravity App (Classic) ┆ design@example.com  ┆ 🟢 Yes (v2.38.0) ┆ Official Desktop App (Target: app)          │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ Antigravity IDE           ┆ -                   ┆ ⚪ No            ┆ VSCode-based IDE (Target: ide)              │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ Antigravity Plugin (ACP)  ┆ -                   ┆ ⚪ No            ┆ IDE Plugin Daemon (Target: plugin)          │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ Antigravity CLI (agy)     ┆ research@exam       ┆ 🟢 Ready         ┆ Standalone Terminal CLI (Target: cli / agy) │
+│                           ┆ ple.com             ┆                  ┆                                             │
+╰───────────────────────────┴─────────────────────┴──────────────────┴─────────────────────────────────────────────╯
+"""
+
+
+def state_of(*raws, current=CURRENT, error=None) -> AgState:
+    hosts = ag.parse_hosts(current)
+    return AgState(ag.with_hosts(ag.parse_accounts(json.dumps(list(raws))), hosts), hosts, NOW, error)
+
+
+# ---------- reading am list --json ----------
+
+def test_tokens_and_device_data_are_never_kept():
+    accounts = ag.parse_accounts(json.dumps([raw_account()]))
+    kept = repr(accounts)
+    assert "secret" not in kept and SECRET not in kept and "token" not in kept
+
+
+def test_account_fields_plan_and_quota_windows():
+    (a,) = ag.parse_accounts(json.dumps([raw_account(five_left=0.66, week_left=0.82)]))
+    assert (a.id, a.email, a.name, a.plan.label, a.plan.kind) == ("id-design", "design@example.com", "Design", "Pro", "pro")
+    assert [(w.kind, w.label, w.pct) for w in a.windows] == [("five_hour", "5-hour", 34.0), ("seven_day", "Weekly", 18.0)]
+    assert a.windows[0].resets_at is not None and a.blocked is None and a.updated_at is not None
+
+
+def test_models_split_into_usable_and_not_on_the_plan():
+    (a,) = ag.parse_accounts(json.dumps([raw_account()]))
+    assert [m.name for m in a.usable_models] == ["Gemini 3 Flash", "Gemini 4 Hydrogen (High)"]
+    assert [m.name for m in a.other_models] == ["Claude Opus 5.5"]       # "-disabled" models
+    high = a.usable_models[1]
+    assert high.pct_left == 60.0                    # variants with one shown name: the lowest quota counts
+
+
+def test_internal_models_without_a_shown_name_are_left_out():
+    (a,) = ag.parse_accounts(json.dumps([raw_account()]))
+    assert all("tab" not in m.name for m in a.models) and len(a.models) == 3
+
+
+@pytest.mark.parametrize("tier, label, kind", [("FREE", "Free", "free"), ("PRO", "Pro", "pro"),
+                                                ("ULTRA", "Ultra", "ultra"), ("enterprise", "Enterprise", "other")])
+def test_tiers_become_plan_names(tier, label, kind):
+    plan = ag.parse_plan(tier)
+    assert (plan.label, plan.kind) == (label, kind)
+
+
+def test_blocked_accounts_say_why():
+    forbidden = raw_account("a")
+    forbidden["quota"]["is_forbidden"] = True
+    (one, two) = ag.parse_accounts(json.dumps([forbidden, raw_account("b", disabled=True)]))
+    assert "403" in one.blocked and "Disabled" in two.blocked
+
+
+def test_bad_rows_are_skipped_and_bad_json_says_nothing_of_its_content():
+    accounts = ag.parse_accounts(json.dumps([{"email": "no-id@example.com"}, "x", raw_account()]))
+    assert [a.name for a in accounts] == ["Design"]
+    with pytest.raises(AmError) as err:
+        ag.parse_accounts('{"token": "' + SECRET + '"')
+    assert SECRET not in str(err.value)
+
+
+def test_odd_records_do_not_hide_the_others():
+    odd = raw_account("odd")
+    odd["quota"]["last_updated"] = 10 ** 30            # far out of range
+    millis = raw_account("millis")
+    millis["quota"]["last_updated"] = int(NOW.timestamp() * 1000)
+    weird = raw_account("weird")
+    weird["name"] = 42
+    accounts = ag.parse_accounts(json.dumps([odd, millis, weird, raw_account("design")]))
+    assert [a.email for a in accounts] == ["odd@example.com", "millis@example.com", "weird@example.com",
+                                           "design@example.com"]
+    assert accounts[0].updated_at is None and abs((accounts[1].updated_at - NOW).total_seconds()) < 2
+    assert accounts[2].name == "weird"
+
+
+def test_the_same_email_in_other_case_is_one_account():
+    upper = raw_account("design", ident="second")
+    upper["email"] = "DESIGN@example.com"
+    accounts = ag.parse_accounts(json.dumps([raw_account("design"), upper]))
+    assert [a.id for a in accounts] == ["id-design"]
+
+
+def test_missing_quota_gives_an_account_without_windows():
+    raw = raw_account()
+    del raw["quota"]
+    (a,) = ag.parse_accounts(json.dumps([raw]))
+    assert a.windows == () and a.models == () and a.plan is None
+
+
+# ---------- reading am current ----------
+
+def test_hosts_are_read_from_the_table_including_wrapped_cells():
+    hosts = ag.parse_hosts(CURRENT)
+    assert [(h.target, h.short, h.email, h.running, h.ready) for h in hosts] == [
+        ("app", "App", "design@example.com", True, True),
+        ("ide", "IDE", None, False, False),
+        ("plugin", "Plugin", None, False, False),
+        ("cli", "CLI", "research@example.com", False, True),
+    ]
+
+
+def test_unknown_text_gives_no_hosts():
+    assert ag.parse_hosts("am: something went wrong\n") == ()
+
+
+def test_not_ready_is_not_ready():
+    table = CURRENT.replace("🟢 Ready        ", "⚪ Not ready    ")
+    cli = ag.parse_hosts(table)[-1]
+    assert cli.target == "cli" and not cli.ready and not cli.running
+
+
+def test_unreadable_current_output_is_reported():
+    state = ag.Loader(run=fake_am([], current="something new\n"), installed=lambda: True)()
+    assert len(state.accounts) == 1 and state.hosts == () and "which account" in state.error
+
+
+def test_in_use_prefers_a_running_program():
+    state = state_of(raw_account("design"), raw_account("research"))
+    assert state.current_host().target == "app" and state.in_use().name == "Design"
+    assert state.by_email("RESEARCH@example.com").hosts == ("cli",)
+    assert [h.target for h in state.hosts_of(state.in_use())] == ["app"]
+
+
+def test_an_account_the_manager_does_not_have_is_reported():
+    state = state_of(raw_account("research"))
+    assert state.in_use() is None and state.unmanaged_email() == "design@example.com"
+
+
+# ---------- running am ----------
+
+def test_run_am_errors_never_include_the_output(monkeypatch):
+    monkeypatch.setattr(ag, "find_am", lambda: "am.exe")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 2, SECRET, SECRET))
+    with pytest.raises(AmError) as err:
+        ag.run_am(["list", "--json"])
+    assert SECRET not in str(err.value) and "exit code 2" in str(err.value)
+
+
+def test_run_am_without_the_manager_installed():
+    with pytest.raises(AmError, match="not installed"):
+        ag.run_am(["list"])
+
+
+def test_loader_is_off_when_the_manager_is_not_installed():
+    assert ag.Loader()() is None                    # conftest: find_am finds nothing
+
+
+def fake_am(calls, accounts=None, current=CURRENT, fail=()):
+    def run(args, timeout=ag.AM_TIMEOUT_S):
+        calls.append(args[0])
+        if args[0] in fail:
+            raise AmError(f"`am {args[0]}` failed (exit code 1).")
+        if args[0] == "list":
+            return json.dumps(accounts if accounts is not None else [raw_account()])
+        return current if args[0] == "current" else ""
+    return run
+
+
+def test_loader_refreshes_quotas_at_most_every_few_minutes():
+    calls, clock = [], [1000.0]
+    loader = ag.Loader(run=fake_am(calls), clock=lambda: clock[0], installed=lambda: True)
+    state = loader()
+    assert calls == ["refresh", "list", "current"] and state.in_use().name == "Design" and state.error is None
+    clock[0] += 60
+    loader()
+    assert calls[3:] == ["list", "current"]
+    clock[0] += ag.QUOTA_REFRESH_S
+    loader()
+    assert calls[5:] == ["refresh", "list", "current"]
+
+
+def test_a_failed_quota_refresh_still_shows_the_saved_quotas():
+    loader = ag.Loader(run=fake_am([], fail=("refresh",)), installed=lambda: True)
+    state = loader()
+    assert len(state.accounts) == 1 and "refresh" in state.error
+
+
+def test_a_failed_list_is_an_error_state():
+    state = ag.Loader(run=fake_am([], fail=("list",)), installed=lambda: True)()
+    assert state.accounts == () and "list" in state.error
+
+
+def test_switch_names_the_target_and_the_account_id():
+    calls = []
+    (a,) = ag.parse_accounts(json.dumps([raw_account()]))
+    ag.switch(a, "app", run=lambda args: calls.append(args))
+    assert calls == [["switch", "--target", "app", "id-design"]]
+    with pytest.raises(AmError):
+        ag.switch(a, "everything", run=lambda args: calls.append(args))
+    flag_like = ag.parse_accounts(json.dumps([raw_account("x", ident="--restart")]))[0]
+    with pytest.raises(AmError):
+        ag.switch(flag_like, "app", run=lambda args: calls.append(args))
+    assert len(calls) == 1
+
+
+# ---------- list helpers ----------
+
+def test_search_and_sort():
+    hosts = (Host("app", "Antigravity App", "design@example.com", True, True),)
+    raws = [raw_account("design", five_left=0.2), raw_account("research", five_left=0.9),
+            raw_account("alpha", five_left=0.5)]
+    accounts = list(ag.with_hosts(ag.parse_accounts(json.dumps(raws)), hosts))
+    assert view.matches_text("pro antigravity", "Design", "design@example.com", "Pro", "antigravity")
+    assert not view.matches_text("ultra", "Design", "design@example.com", "Pro")
+    assert [a.name for a in view.sort_ag(accounts, "name", NOW)] == ["Design", "Alpha", "Research"]
+    assert [a.name for a in view.sort_ag(accounts, "room", NOW)] == ["Design", "Research", "Alpha"]
+    assert [a.name for a in view.sort_ag(accounts, "custom", NOW)] == ["Design", "Research", "Alpha"]
+
+
+# ---------- the window ----------
+
+tk = pytest.importorskip("tkinter")
+
+import app_antigravity  # noqa: E402
+import test_app_window as base  # noqa: E402
+from ui_ag_card import AntigravityCard, AntigravityRow, hosts_text, uses  # noqa: E402
+
+make_app = base.make_app
+
+
+def ag_app(make_app, state=None, **kwargs):
+    state = state or state_of(raw_account("design"), raw_account("research", five_left=0.1))
+    app = make_app(load_antigravity=lambda: state, **kwargs)
+    base_pump(app, lambda: app.antigravity is not None and not app.ag_loading)
+    return app
+
+
+def summary_text(app):
+    c = app.summary
+    return " ".join(c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text")
+
+
+def toolbar_tags(app):
+    return {tag for i in app.toolbar.find_all() for tag in app.toolbar.gettags(i)}
+
+
+def test_no_antigravity_without_the_manager(make_app):
+    app = make_app()
+    assert app.antigravity is None and app.ag_shown == [] and "ANTIGRAVITY" not in summary_text(app)
+    assert "provider_all" not in toolbar_tags(app)
+
+
+def test_both_lists_show_with_the_account_in_use_of_each(make_app):
+    app = ag_app(make_app)
+    assert [a.name for a in app.shown] == ["personal", "work", "team"]
+    assert [a.name for a in app.ag_shown] == ["Design", "Research"]
+    assert all(isinstance(app.rows[a.key], AntigravityCard) for a in app.ag_shown)
+    text = summary_text(app)
+    assert "CLAUDE NOW" in text and "personal" in text and "ANTIGRAVITY NOW" in text and "Design · Pro · App" in text
+    assert {"provider_all", "provider_claude", "provider_antigravity"} <= toolbar_tags(app) and not app.errors
+
+
+def test_the_filter_shows_one_kind_of_account(make_app):
+    app = ag_app(make_app)
+    app._set_provider("antigravity")
+    assert app.shown == [] and [a.name for a in app.ag_shown] == ["Design", "Research"]
+    assert app.add_button.winfo_manager() == "" and len([k for k in app.rows if isinstance(k, str)]) == 2
+    app._set_provider("claude")
+    assert app.ag_shown == [] and len(app.shown) == 3 and all(isinstance(k, int) for k in app.rows)
+    assert "ANTIGRAVITY NOW" in summary_text(app)          # the summary always shows both
+    assert app.settings.provider == "claude"
+
+
+def test_focus_view_shows_the_antigravity_account_in_use_too(make_app):
+    app = ag_app(make_app, view="focus")
+    assert [a.name for a in app.shown] == ["personal"] and [a.name for a in app.ag_shown] == ["Design"]
+
+
+def test_search_reaches_antigravity_accounts(make_app):
+    app = ag_app(make_app)
+    app.query = "research"
+    app._render()
+    assert app.shown == [] and [a.name for a in app.ag_shown] == ["Research"]
+    assert app.message.winfo_manager() == ""                # no "No match" while an account matches
+
+
+def test_compact_rows_for_antigravity(make_app):
+    app = ag_app(make_app)
+    app.apply_setting("compact", True)
+    assert all(isinstance(app.rows[a.key], AntigravityRow) for a in app.ag_shown) and not app.errors
+
+
+def test_models_open_and_close_per_account(make_app):
+    app = ag_app(make_app)
+    design = app.ag_shown[0]
+    closed = app.rows[design.key].winfo_reqheight()
+    app._toggle_ag_details(design)
+    assert app.settings.is_expanded(design.key) and app.rows[design.key].winfo_reqheight() > closed
+    card = app.rows[design.key]
+    texts = " ".join(card.itemcget(i, "text") for i in card.find_all() if card.type(i) == "text")
+    assert "Gemini 4 Hydrogen (High)" in texts and "NOT ON THIS PLAN" in texts and "Claude Opus 5.5" in texts
+
+
+def test_switch_goes_to_am_with_the_chosen_target(make_app, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ag, "switch", lambda acct, target: calls.append((acct.id, target)))
+    app = ag_app(make_app)
+    app.apply_setting("ag_target", "app")
+    research = app.antigravity.by_email("research@example.com")
+    app._ask_ag_switch(research)
+    base_pump(app, lambda: calls)
+    assert calls == [("id-research", "app")]
+    assert app.rows[research.key].view.command == "am switch --target app research@example.com"
+
+
+def test_a_second_click_does_not_start_a_second_switch(make_app, monkeypatch):
+    calls, release = [], []
+    monkeypatch.setattr(ag, "switch", lambda acct, target: calls.append(acct.id) or base_pump_wait(release))
+    app = ag_app(make_app)
+    research = app.antigravity.by_email("research@example.com")
+    app._ask_ag_switch(research)
+    app._ask_ag_switch(research)
+    assert "already in progress" in base.toast_text(app)
+    release.append(True)
+    base_pump(app, lambda: not app.ag_switching)
+    assert calls == ["id-research"]
+
+
+def test_a_slow_manager_does_not_hold_back_the_claude_list(make_app):
+    gate = []
+
+    def slow():
+        base_pump_wait(gate)
+        return state_of(raw_account("design"))
+    app = make_app(load_antigravity=slow)                # make_app returns once the Claude list is in
+    assert len(app.shown) == 3 and app.antigravity is None and app.ag_loading
+    gate.append(True)
+    base_pump(app, lambda: app.antigravity is not None)
+    assert [a.name for a in app.ag_shown] == ["Design"]
+
+
+def test_focus_view_shows_every_antigravity_account_when_none_is_in_use(make_app):
+    app = ag_app(make_app, state=state_of(raw_account("research"), raw_account("alpha")), view="focus")
+    assert len(app.ag_shown) == 2
+
+
+def test_no_switch_to_the_account_already_in_use_or_a_blocked_one(make_app, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ag, "switch", lambda acct, target: calls.append(acct.id))
+    blocked = raw_account("research", disabled=True)
+    app = ag_app(make_app, state=state_of(raw_account("design"), blocked))
+    app.apply_setting("ag_target", "app")
+    app._ask_ag_switch(app.antigravity.by_email("design@example.com"))
+    assert "already uses" in base.toast_text(app)
+    app._ask_ag_switch(app.antigravity.by_email("research@example.com"))
+    assert "Disabled" in base.toast_text(app)
+    app.root.update()
+    assert calls == []
+
+
+def test_already_on_counts_every_host_for_all():
+    state = state_of(raw_account("design"), raw_account("research"))
+    design = state.by_email("design@example.com")
+    assert app_antigravity.already_on(state, design, "app")
+    assert not app_antigravity.already_on(state, design, "all")      # the CLI uses another account
+    assert not app_antigravity.already_on(state, design, "cli")
+
+
+def test_a_note_when_the_program_uses_an_account_the_manager_lacks(make_app):
+    app = ag_app(make_app, state=state_of(raw_account("research")))
+    assert app.ag_message is not None and app.ag_message.winfo_manager() == "grid"
+    c = app.ag_message
+    texts = " ".join(c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text")
+    assert "design@example.com" in texts and "does not have" in texts
+    assert "design@example.com · App" in summary_text(app)
+
+
+def test_a_manager_error_is_shown_and_the_claude_list_still_works(make_app):
+    app = ag_app(make_app, state=AgState((), (), NOW, "`am list` failed (exit code 1)."))
+    assert len(app.shown) == 3 and app.ag_message.winfo_manager() == "grid"
+
+
+def test_a_crashing_loader_never_stops_the_claude_list(make_app):
+    def boom():
+        raise RuntimeError("broken")
+    app = make_app(load_antigravity=boom)
+    base_pump(app, lambda: app.antigravity is not None)
+    assert len(app.shown) == 3 and app.antigravity is not None and "broken" in app.antigravity.error
+
+
+def test_host_wording():
+    app_host = Host("app", "Antigravity App", "a@example.com", True, True)
+    cli_host = Host("cli", "Antigravity CLI", "a@example.com", False, True)
+    assert uses((app_host,)) == "Antigravity App uses"
+    assert uses((app_host, cli_host)) == "Antigravity App and CLI use" and hosts_text(()) == ""
+
+
+def base_pump(app, until, seconds=5.0):
+    deadline = time.time() + seconds
+    while not until() and time.time() < deadline:
+        app.root.update()
+        time.sleep(0.01)
+    assert until(), "condition never became true"
+
+
+def base_pump_wait(flag, seconds=5.0):
+    """Worker-side wait until the test appends to `flag`."""
+    deadline = time.time() + seconds
+    while not flag and time.time() < deadline:
+        time.sleep(0.01)

@@ -87,6 +87,15 @@ to it for you. It is a friendly front end for [cswap](https://pypi.org/project/c
       place. Your settings stay.
     </td>
   </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <h4>🪐 Antigravity accounts too</h4>
+      With <a href="https://github.com/lbjlaq/Antigravity-Manager">Antigravity Manager</a> installed,
+      your Antigravity accounts appear next to the Claude ones: 5-hour and weekly quota, the models
+      each account can use, which account the Antigravity App, IDE or CLI is signed in with, and a
+      switch button. Filter the list to Claude, Antigravity or both.
+    </td>
+  </tr>
 </table>
 
 <p align="center">
@@ -101,6 +110,8 @@ to it for you. It is a friendly front end for [cswap](https://pypi.org/project/c
 - [cswap](https://pypi.org/project/claude-swap/) 1.4.0 or newer with at least one account added:
   `uv tool install claude-swap`, then `cswap add`
 - Claude Code, for signing in to accounts (on PATH or inside the VS Code extension)
+- Optional: [Antigravity Manager](https://github.com/lbjlaq/Antigravity-Manager) (its `am` command)
+  to see and switch Antigravity accounts
 
 ## Installation
 
@@ -142,7 +153,9 @@ The [user guide](docs/guide.md) covers every screen, setting and key.
 
 Your logins stay with cswap; the app only reads the profile part of its files, never tokens. The
 only request the app sends is to `api.github.com` for the public release list (and at most once a
-day to PyPI for the cswap version). No account names, emails or usage leave your PC. See
+day to PyPI for the cswap version). No account names, emails or usage leave your PC.
+Antigravity logins stay with Antigravity Manager: the app drops the tokens in `am`'s answer as soon
+as it reads it, and asks `am` to fetch fresh quotas from Google at most every 5 minutes. See
 [SECURITY.md](SECURITY.md) for how update downloads and notification links are checked.
 
 ## Contributing

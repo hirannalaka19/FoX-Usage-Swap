@@ -6,6 +6,7 @@ Everything FoX Usage Swap does, screen by screen. New here? Start with the
 - [The main window](#the-main-window)
 - [Switching accounts](#switching-accounts)
 - [Auto-switch](#auto-switch)
+- [Antigravity accounts](#antigravity-accounts)
 - [Tray, taskbar, bubble and notifications](#tray-taskbar-bubble-and-notifications)
 - [Keys](#keys)
 - [Settings](#settings)
@@ -79,6 +80,33 @@ below that level and has no limit used up, and tells you.
 
 The rule waits 3 minutes after any switch, so fresh usage can arrive before it judges again. Paused
 accounts and accounts with an expired login are never chosen.
+
+## Antigravity accounts
+
+Install [Antigravity Manager](https://github.com/lbjlaq/Antigravity-Manager) and add your
+Antigravity accounts to it. The app finds its `am` command in
+`%LOCALAPPDATA%\Antigravity Manager` and lists those accounts next to the Claude ones. Without
+Antigravity Manager nothing changes.
+
+![Antigravity accounts](img/antigravity.png)
+
+- **Antigravity now**, under the summary, names the account the Antigravity program in use is
+  signed in with: the App when it is open, otherwise the IDE, plugin or CLI.
+- **All / Claude / Antigravity** above the search box filters the list. The same choice is in
+  Settings > Look > Accounts to list. In the default view (account in use only) you see the Claude
+  account in use and the Antigravity account in use.
+- Each Antigravity card shows the 5-hour and weekly quota, the plan (Free, Pro or Ultra), IN USE
+  when an Antigravity program is signed in with it, and **Models**: the models the account can use
+  with what is left of each, and the ones that are not part of its plan.
+- **Switch Antigravity to this account** runs `am switch --target all <account>`. To switch only one
+  program, pick App, IDE or CLI in Settings > Accounts > Antigravity switch changes. The command is
+  shown on the card, with a copy button.
+- If the program in use is signed in with an account Antigravity Manager does not have, a note says
+  so; add the account in Antigravity Manager to see its quota.
+
+Auto-switch, alerts, the tray, the taskbar and the account strip stay with your Claude accounts.
+The app asks Antigravity Manager for fresh quotas (`am refresh`) at most every 5 minutes; in
+between it shows the quotas Antigravity Manager last saved.
 
 ## Tray, taskbar, bubble and notifications
 

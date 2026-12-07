@@ -26,8 +26,10 @@ import app_settings as cfg
 import error_log
 import ui_icons as icons
 import ui_theme as t
+import antigravity_data
 from app_actions import ActionsMixin
-from app_list import ListMixin
+from app_antigravity import AntigravityMixin
+from app_list import TOOLBAR_H, ListMixin
 from app_surfaces import SurfacesMixin
 from app_system import SystemMixin
 from app_updates import UpdatesMixin
@@ -54,7 +56,6 @@ MARGIN = 14
 CARD_GAP = 12
 HEADER_H = 64
 SUMMARY_H = 58
-TOOLBAR_H = 46
 NOTICE_ROW_H = 44
 DEFAULT_HEIGHT = 640
 HEADER_BUTTON = 30
@@ -84,6 +85,7 @@ class Services:
     app_release: Callable[[], Release | None] | None = None                   # None: no app update checks
     app_download: Callable[[Release, Callable[[int, int], None]], Path] | None = None
     app_swap: Callable[[Path], object] | None = None                          # None: cannot replace itself
+    load_antigravity: Callable[[], object] | None = None                      # None: no Antigravity accounts
 
 
 @dataclass(frozen=True)
@@ -98,16 +100,18 @@ def default_load() -> Snapshot:
     return enrich(load_snapshot())
 
 
-class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, UpdatesMixin):
+class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, UpdatesMixin, AntigravityMixin):
     def __init__(self, root: tk.Tk, services: Services | None = None) -> None:
         self.root = root
-        self.services = services or Services(load=default_load)
+        self.services = services or Services(load=default_load, load_antigravity=antigravity_data.Loader())
         self.settings = cfg.load(self.services.settings_path)
         self.dpi = root.winfo_fpixels("1i") / 96.0
         self.results: queue.Queue[tuple[str, object]] = queue.Queue()
         self.tray_commands: queue.Queue[tuple] = queue.Queue()
         self.history = History(self.services.history_path)
         self.snapshot: Snapshot | None = None
+        self.antigravity = None                     # AgState once read; None: Antigravity Manager not installed
+        self.ag_shown = []
         self.loading = False
         self.closing = False
         self.pinned = self.settings.pinned
@@ -115,7 +119,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         self.query = ""
         self.columns = 1
         self.cell_count = 1
-        self.rows: dict[int, RedrawCanvas] = {}
+        self.rows: dict[int | str, RedrawCanvas] = {}     # Claude: slot number; Antigravity: "ag:<email>"
         self.shown: list[Account] = []
         self.layout_key: tuple | None = None
         self.sized_for: int | None = None
@@ -267,17 +271,19 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         best = self._account_by_number(recommend(accounts, now) or -1)
         auto_on = self.settings.auto_switch
         cols = [
-            ("ACTIVE NOW", self._with_plan(active), "BRAND", icons.PERSON),
+            ("CLAUDE NOW" if self._ag_available() else "ACTIVE NOW", self._with_plan(active), "BRAND", icons.PERSON),
             ("BEST NEXT", best.name if best else "—", "GREEN" if best else "MUTED", icons.ARROW_UP),
             ("AUTO-SWITCH", f"On · {self.settings.auto_switch_pct}% of 5h" if auto_on else "Off",
              "GREEN" if auto_on else "MUTED", icons.SWITCH),
         ]
-        if not self._changed("summary", (*cols, best.number if best else None, self.settings.main_email)):
+        if not self._changed("summary", (*cols, best.number if best else None, self.settings.main_email,
+                                         self._ag_summary_key())):
             return
         c, s, f = self.summary, self.s, self.fonts
         reset_canvas(c)
         w = self._view_width() - 2 * self.margin
         h = (SUMMARY_H - 8) * s
+        c.configure(height=int(SUMMARY_H * s + self._draw_ag_summary(c, SUMMARY_H * s, w)))
         put(c, self.margin, 0, self.shapes.rounded(w, h, 12 * s, t.SURFACE_2))
         col_w = w / len(cols)
         for i, (label, value, token, icon) in enumerate(cols):
@@ -389,6 +395,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
             self.refresh_job = None
         self.loading = True
         self.refresh_pending = False
+        self._start_antigravity_load()      # its own thread: a slow `am` never holds up the Claude list
         self.status = "Refreshing…" if self.snapshot else "Loading…"
         self._draw_header()
         if self.snapshot is None:
@@ -397,12 +404,13 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
 
     def _fetch_worker(self) -> None:
         try:
-            self.results.put(("snapshot", self.services.load()))
+            result: tuple[str, object] = ("snapshot", self.services.load())
         except CswapError as exc:
-            self.results.put(("error", str(exc)))
+            result = ("error", str(exc))
         except Exception as exc:  # show anything unexpected instead of dying silently
             error_log.log_exception("fetch worker", exc)
-            self.results.put(("error", f"Unexpected error: {exc}"))
+            result = ("error", f"Unexpected error: {exc}")
+        self.results.put(result)
 
     def _poll(self) -> None:
         if self.closing:
@@ -439,14 +447,18 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
             self.loading = False
             self._render_error(str(payload))
             self._after_fetch()
+        elif kind == "antigravity":
+            self._on_antigravity(payload)
         elif kind == "versions":
             self._on_versions(payload)
         elif kind.startswith("app_"):
             self._on_app_result(kind, payload)
-        elif kind in ("action", "switched"):
+        elif kind in ("action", "switched", "ag_switched"):
             ok, message = payload  # type: ignore[misc]
             if kind == "switched":
                 self.switching = False
+            if kind == "ag_switched":
+                self.ag_switching = False
             self._report(message, ok)
             self.refresh()
 
@@ -513,14 +525,16 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         now = datetime.now(timezone.utc)
         self.status = self._status_text() if not self.loading else self.status
         self._draw_chrome()
-        self.shown = self._visible_accounts(now)
+        self.shown = self._visible_accounts(now) if self._shows_claude() else []
+        self.ag_shown = self._visible_ag(now)
         kind = "row" if self.settings.compact else "card"
         maker = CompactRow if self.settings.compact else AccountCard
-        wanted = {a.number for a in self.shown}
-        for number, widget in list(self.rows.items()):
-            if number not in wanted or widget.kind != kind:
+        wanted: dict[int | str, str] = {a.number: kind for a in self.shown}
+        wanted.update({a.key: self._ag_kind() for a in self.ag_shown})
+        for key, widget in list(self.rows.items()):
+            if wanted.get(key) != widget.kind:
                 widget.destroy()
-                del self.rows[number]
+                del self.rows[key]
         best = recommend(snap.accounts, now)
         actions = self._card_actions()
         for acct in self.shown:
@@ -528,6 +542,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
             if widget is None:
                 widget = self.rows[acct.number] = maker(self.inner, self.ui, actions)
             widget.show(self._card_view(acct, now, best), now)
+        self._render_ag(now)
         self._layout(kind)
         self._update_surfaces()
 

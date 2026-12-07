@@ -26,7 +26,7 @@ CHIP_BG = (28, 31, 36)
 CHIP_EDGE = (44, 48, 55)
 WINDOW_RADIUS = 10          # Windows 11 window corners, in screenshot pixels
 TAGLINE = "Every Claude Code account's limits at a glance. Switch in one click."
-CHIPS = ("5-hour, 7-day and model limits", "Auto-switch", "Windows 10 & 11")
+CHIPS = ("5-hour, 7-day and model limits", "Auto-switch", "Antigravity too", "Windows 10 & 11")
 
 
 def font(name: str, size: int) -> ImageFont.FreeTypeFont:
@@ -80,11 +80,15 @@ def drop(canvas: Image.Image, shot: Image.Image, x: int, y: int, blur: int) -> N
     canvas.alpha_composite(shot, (x, y))
 
 
-def chips(draw: ImageDraw.ImageDraw, x: int, y: int, labels: tuple[str, ...], size: int) -> None:
+def chips(draw: ImageDraw.ImageDraw, x: int, y: int, labels: tuple[str, ...], size: int, max_width: int) -> None:
+    """Feature chips from (x, y), wrapping to a new line past max_width."""
     f = font("Medium", size)
     pad_x, height = round(size * 0.9), round(size * 2.1)
+    left = x
     for label in labels:
         width = round(draw.textlength(label, font=f)) + 2 * pad_x
+        if x > left and x + width > left + max_width:
+            x, y = left, y + height + round(size * 0.6)
         draw.rounded_rectangle((x, y, x + width, y + height), radius=height // 2, fill=CHIP_BG, outline=CHIP_EDGE, width=2)
         draw.ellipse((x + pad_x - size // 2, y + height // 2 - 4, x + pad_x - size // 2 + 8, y + height // 2 + 4), fill=BRAND)
         draw.text((x + pad_x + size // 2, y + height / 2), label, font=f, fill=TEXT, anchor="lm")
@@ -105,7 +109,7 @@ def title_block(img: Image.Image, x: int, y: int, logo_size: int, title_size: in
     for line in wrap(draw, TAGLINE, tag_font, tagline_width):
         draw.text((x, line_y), line, font=tag_font, fill=MUTED)
         line_y += round(tagline_size * 1.45)
-    chips(draw, x, line_y + round(tagline_size * 0.9), CHIPS, chip_size)
+    chips(draw, x, line_y + round(tagline_size * 0.9), CHIPS, chip_size, tagline_width)
 
 
 def wrap(draw: ImageDraw.ImageDraw, text: str, f: ImageFont.FreeTypeFont, width: int) -> list[str]:
