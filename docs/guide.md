@@ -38,7 +38,10 @@ Each account card shows:
   own per-account settings.
 
 The strip at the top shows the account in use, the best one to switch to next and the auto-switch
-state. Search, sort (your own order by dragging, most room left, or name) and the compact list are
+state. With Gemini accounts too, it is an "In use now" card instead: the Claude account in use on
+the left and the Gemini one on the right, each with its plan, a ring for the 5-hour and the weekly
+limit (with the time to reset) and a Next button that switches to the best account next. Click
+"VSCode · auto …" under the Claude account to turn auto-switch on or off. Search, sort (your own order by dragging, most room left, or name) and the compact list are
 in the toolbar. The "..." menu on a card has the less common actions: open a terminal as that
 account, make it the main account, move it to the top, rename, edit its note, re-login, copy the
 switch command or the email, remove. Pausing an account for auto-switch, its own switch level, its
@@ -132,8 +135,10 @@ between it shows the quotas Antigravity Manager last saved.
   one, each led by its own logo. Windows shows tray icons on the main monitor only, so this keeps the numbers in sight
   on the other one. Click the strip to bring the window back (the strip then goes away), drag it
   sideways to move it, right-click for a menu (open, switch to best, refresh, settings, hide).
-  - **Top**: in the top right corner of the screen, where the window itself opens. It lies on the
-    desktop behind every other window, so it never covers a program.
+  - **Top**: in the top right corner of the screen, where the window itself opens. There it is a
+    slim row per account in use (Claude, then Gemini): logo, name, plan, where it is used and a
+    bar for the 5-hour and the weekly limit. It lies on the desktop behind every other window, so
+    it never covers a program.
   - **Taskbar**: on that monitor's taskbar, in front of it, stepping aside while something runs
     full screen. A replacement taskbar that Windows keeps in front of every other program
     (DisplayFusion's, for one) cannot be drawn on: there the strip sits just above the taskbar,

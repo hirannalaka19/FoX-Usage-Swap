@@ -1,0 +1,71 @@
+"""The Claude and Gemini accounts in use, as the main window's "In use now" card shows them.
+
+Pure data: no Tk. Each side has the account's name, where it is used, its plan,
+the 5-hour and weekly limits (used %, time to reset) or a note saying why there
+are no numbers, and the best account to switch to next.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+
+import antigravity_data as ag
+from antigravity_data import AgState
+from cswap_data import Account, Plan, Window, effective_pct, format_countdown
+
+GAUGE_KINDS = (("five_hour", "5h"), ("seven_day", "7d"))
+
+
+@dataclass(frozen=True)
+class Gauge:
+    label: str          # "5h" | "7d"
+    pct: float          # used, 0..100, whole numbers
+    resets: str         # "1h 35m"; "" when not known
+
+
+@dataclass(frozen=True)
+class InUse:
+    kind: str                       # "claude" | "gemini": whose logo and colours
+    name: str
+    where: str                      # "VSCode · auto at 95%", "Antigravity App · open"
+    plan: Plan | None
+    gauges: tuple[Gauge, ...] = ()
+    note: str = ""                  # instead of the gauges, e.g. "sign in again"
+    best: str | None = None         # the account to switch to next
+
+
+def gauges_of(windows: tuple[Window, ...], now: datetime) -> tuple[Gauge, ...]:
+    """The 5-hour and weekly limits, in that order (model limits are left to the cards)."""
+    by_kind = {w.kind: w for w in windows}
+    return tuple(Gauge(label, float(round(effective_pct(by_kind[kind], now))),
+                       format_countdown(by_kind[kind].resets_at, now))
+                 for kind, label in GAUGE_KINDS if kind in by_kind)
+
+
+def claude_in_use(active: Account | None, best: Account | None, now: datetime, where: str) -> InUse:
+    best_name = best.name if best is not None else None
+    if active is None:
+        return InUse("claude", "No account in use", where, None, note="switch to an account", best=best_name)
+    gauges = gauges_of(active.windows, now) if active.status == "ok" else ()
+    note = "sign in again" if active.needs_relogin else "" if gauges else "usage not readable"
+    return InUse("claude", active.name, where, active.plan, () if note else gauges, note, best_name)
+
+
+def gemini_in_use(state: AgState | None, now: datetime) -> InUse | None:
+    """None when Antigravity Manager is not installed."""
+    if state is None:
+        return None
+    best = ag.recommend(state, now)
+    best_name = best.name if best is not None else None
+    host = state.current_host()
+    if host is None or not host.email:
+        return InUse("gemini", "Not signed in", "Antigravity", None, note="no Antigravity program is signed in",
+                     best=best_name)
+    where = f"Antigravity {host.short}" + (" · open" if host.running else "")
+    acct = state.in_use()
+    if acct is None:
+        return InUse("gemini", host.email, where, None, note="not in Antigravity Manager", best=best_name)
+    gauges = gauges_of(acct.windows, now)
+    note = "blocked" if acct.blocked else "" if gauges else "usage not readable"
+    return InUse("gemini", acct.name, where, acct.plan, () if note else gauges, note, best_name)

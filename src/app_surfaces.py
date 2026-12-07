@@ -24,6 +24,7 @@ from ui_taskbar import Part, StripView, TaskbarStrip
 from ui_widgets import MenuItem, PopupMenu
 
 GAUGE_LABELS = {"five_hour": "5h", "seven_day": "7d"}
+CLAUDE_WHERE = "VSCode · Claude Code"
 MAX_STRIP_PARTS = 3                  # limits shown on the taskbar: 5-hour, 7-day and one model
 
 
@@ -32,18 +33,20 @@ def gemini_strip_view(state: AgState | None, now: datetime) -> StripView | None:
     host = state.current_host() if state is not None else None
     if host is None or not host.email:
         return None
+    where = f"Antigravity {host.short}" + (" · open" if host.running else "")
     acct = state.in_use()
     if acct is None:
-        return StripView(host.email, None, (), "not in Antigravity Manager", kind="gemini")
+        return StripView(host.email, None, (), "not in Antigravity Manager", kind="gemini", where=where)
     plan = acct.plan.label if acct.plan is not None else ""
+    look = {"kind": "gemini", "where": where, "plan_kind": acct.plan.kind if acct.plan is not None else ""}
     if acct.blocked:
-        return StripView(acct.name, None, (), "blocked", plan, kind="gemini")
+        return StripView(acct.name, None, (), "blocked", plan, **look)
     if not acct.windows:
-        return StripView(acct.name, None, (), "usage not readable", plan, kind="gemini")
+        return StripView(acct.name, None, (), "usage not readable", plan, **look)
     used = [effective_pct(w, now) for w in acct.windows]
-    parts = tuple(Part(GAUGE_LABELS.get(w.kind, w.label), f"{pct:.0f}%", t.usage_status(pct))
+    parts = tuple(Part(GAUGE_LABELS.get(w.kind, w.label), f"{pct:.0f}%", t.usage_status(pct), pct)
                   for w, pct in zip(acct.windows[:MAX_STRIP_PARTS], used))
-    return StripView(acct.name, float(round(max(used))), parts, "", plan, kind="gemini")
+    return StripView(acct.name, float(round(max(used))), parts, "", plan, **look)
 
 
 def gemini_tooltip(view: StripView | None) -> str:
@@ -222,13 +225,15 @@ class SurfacesMixin:
             return StripView(t.APP_NAME, None, (), "no account in use")
         pct, _label = self._gauge(now)
         plan = active.plan.label if active.plan is not None else ""
+        look = {"where": CLAUDE_WHERE, "plan_kind": active.plan.kind if active.plan is not None else ""}
         if active.needs_relogin:
-            return StripView(active.name, None, (), "sign in again", plan)
+            return StripView(active.name, None, (), "sign in again", plan, **look)
         if active.status != "ok" or not active.windows:
-            return StripView(active.name, None, (), "usage not readable", plan)
-        parts = tuple(Part(w.label, f"{effective_pct(w, now):.0f}%", t.usage_status(effective_pct(w, now)))
+            return StripView(active.name, None, (), "usage not readable", plan, **look)
+        parts = tuple(Part(w.label, f"{effective_pct(w, now):.0f}%", t.usage_status(effective_pct(w, now)),
+                           effective_pct(w, now))
                       for w in active.windows[:MAX_STRIP_PARTS])
-        return StripView(active.name, None if pct is None else float(round(pct)), parts, "", plan)
+        return StripView(active.name, None if pct is None else float(round(pct)), parts, "", plan, **look)
 
     def _update_strip(self, now: datetime) -> None:
         if self.strip is not None and self.strip.winfo_exists():

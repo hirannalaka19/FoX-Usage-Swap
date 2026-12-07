@@ -22,8 +22,10 @@ DisplayFusion's runs with a Windows privilege (UIAccess) that keeps its
 windows in front of every ordinary program. There the strip docks as a tab
 on the taskbar's top edge instead.
 
-The other place is the top of the screen, towards the right corner. The
-strip keeps the taskbar's colour there too.
+The other place is the top of the screen, towards the right corner. There it
+has room to be a small panel instead of a line: one slim row per account in
+use (logo, name, plan, where it is used, a bar for the 5-hour and the weekly
+limit). It keeps the taskbar's colour there too.
 """
 
 from __future__ import annotations
@@ -67,6 +69,10 @@ MAX_ABOVE = 60               # windows looked at above the strip before giving u
 MAX_WINDOWS = 400            # windows looked at when searching for a taskbar that stays in front
 BAR_SLACK = 8                # px a taskbar's window may reach outside the taskbar's strip
 SHELL_CLASSES = ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd")
+ROW_H, ROW_GAP, ROWS_PAD = 56, 6, 6     # the rows at the top of the screen, logical px
+ROWS_W = 372
+BAR_W = 80                   # a limit's bar in a row
+ROW_ACCENTS = {"claude": "BRAND", "gemini": "GEMINI_BLUE"}
 SEPARATOR = 25               # logical px between two accounts, a thin line in the middle
 LOGO_GAP = 7                 # logical px between the logo and the ring
 STATUS_TOKENS = {"ok": "GREEN", "warn": "AMBER", "bad": "RED", "idle": "FAINT"}
@@ -79,6 +85,7 @@ class Part:
     label: str          # "5h"
     value: str          # "61%"
     status: str         # ok | warn | bad | idle
+    pct: float | None = None    # used, for the bar in a row
 
 
 @dataclass(frozen=True)
@@ -89,6 +96,8 @@ class StripView:
     note: str                          # shown instead of the parts, e.g. "sign in again"
     plan: str = ""                     # "Ultra", "Max", ... after the name
     kind: str = "claude"               # whose logo leads it: "claude" or "gemini"
+    where: str = ""                    # "VSCode · Claude Code", "Antigravity App · open"
+    plan_kind: str = ""                # the plan's colours ("max", "gemini_pro", ...)
     others: tuple[StripView, ...] = ()     # more accounts in use, drawn after this one (the Gemini one)
 
     def entries(self) -> tuple[StripView, ...]:
@@ -393,7 +402,7 @@ class TaskbarStrip(tk.Toplevel):
             return
         self.spot = "top" if self.top else "dock" if self._out_of_reach(self.bar) else "bar"
         if self.spot == "top":
-            self.h = int(HEIGHT * s)
+            self.h = self._rows_height()
             self.area = top_area(display, self.h)
         elif self.spot == "dock":
             self.h = int(DOCK_HEIGHT * s)
@@ -486,20 +495,98 @@ class TaskbarStrip(tk.Toplevel):
             c.create_text(x, h / 2, text=text, anchor="w", fill=fill, font=z["text_font"])
             x += z["text_font"].measure(text)
 
+    # ----- rows, at the top of the screen -----
+    def _rows_height(self) -> int:
+        n = len(self.view.entries()) if self.view is not None else 1
+        return int((2 * ROWS_PAD + n * ROW_H + (n - 1) * ROW_GAP) * self.ui.s)
+
+    def _palette(self) -> dict[str, str]:
+        """The theme that reads on the strip's background."""
+        return t.PALETTES["light" if brightness(self.colors.bg) >= LIGHT_FROM else "dark"]
+
+    def _row_plan(self, view: StripView, x: float, cy: float) -> None:
+        """The plan in a small tinted pill (with the Gemini sparkle for Gemini plans)."""
+        s, f, pal = self.ui.s, self.ui.fonts, self._palette()
+        fg_token, bg_token = t.PLAN_TOKENS.get(view.plan_kind, ("BRAND", "BRAND_SOFT"))
+        sparkle = view.kind == "gemini"
+        width = f.tiny.measure(view.plan) + (24 if sparkle else 12) * s
+        put(self.canvas, x, cy - 8 * s, self.ui.shapes.rounded(width, 16 * s, 8 * s, pal[bg_token]))
+        if sparkle:
+            draw_logo(self.canvas, self.ui, x + 5 * s, cy, "gemini", 10)
+        self.canvas.create_text(x + (17 if sparkle else 6) * s, cy, text=view.plan, anchor="w", fill=pal[fg_token],
+                                font=f.tiny)
+
+    def _row_bars(self, view: StripView, x: float, right: float, cy: float) -> None:
+        """5h and 7d as short bars with the figure after them; or the note when there are none."""
+        c, s, f, colors = self.canvas, self.ui.s, self.ui.fonts, self.colors
+        parts = [p for p in view.parts if p.label in ("5h", "7d")][:2] or list(view.parts[:2])
+        if view.note or not parts:
+            c.create_text(right, cy, text=view.note, anchor="e", fill=colors.muted, font=f.small)
+            return
+        bar_h = 5 * s
+        for j, part in enumerate(parts):
+            y = cy + (j - (len(parts) - 1) / 2) * 17 * s
+            c.create_text(x, y, text=part.label, anchor="w", fill=colors.muted, font=f.tiny)
+            put(c, x + 18 * s, y - bar_h / 2, self.ui.shapes.rounded(BAR_W * s, bar_h, bar_h / 2, colors.track))
+            fill = max(bar_h, BAR_W * s * min(100.0, part.pct or 0) / 100)
+            put(c, x + 18 * s, y - bar_h / 2, self.ui.shapes.rounded(fill, bar_h, bar_h / 2, colors.of(part.status)))
+            c.create_text(right, y, text=part.value, anchor="e", fill=colors.of(part.status), font=f.strong)
+
+    def _draw_row(self, view: StripView, x: float, y: float, w: float) -> None:
+        c, s, f, colors, pal = self.canvas, self.ui.s, self.ui.fonts, self.colors, self._palette()
+        h, cy = ROW_H * s, y + ROW_H * s / 2
+        put(c, x, y, self.ui.shapes.rounded(w, h, 12 * s, t.mix(colors.bg, colors.text, 0.07)))
+        put(c, x + 5 * s, y + h * 0.22, self.ui.shapes.rounded(3 * s, h * 0.56, 1.5 * s, pal[ROW_ACCENTS[view.kind]]))
+        draw_logo(c, self.ui, x + 15 * s, cy, view.kind, 30)
+        tx, bars_x, right = x + 55 * s, x + w - (BAR_W + 66) * s, x + w - 12 * s
+        plan_w = f.tiny.measure(view.plan) + 30 * s if view.plan else 0
+        name = t.ellipsize(f.name, view.name, bars_x - tx - 10 * s - plan_w)
+        c.create_text(tx, cy - 9 * s, text=name, anchor="w", fill=colors.text, font=f.name)
+        if view.plan:
+            self._row_plan(view, tx + f.name.measure(name) + 7 * s, cy - 9 * s)
+        c.create_text(tx, cy + 11 * s, text=t.ellipsize(f.small, view.where, bars_x - tx - 10 * s), anchor="w",
+                      fill=colors.muted, font=f.small)
+        self._row_bars(view, bars_x, right, cy)
+
+    def _draw_rows(self, view: StripView) -> None:
+        """At the top of the screen: one slim row per account in use, Claude first."""
+        s = self.ui.s
+        self.h = self._rows_height()
+        self.w = int(ROWS_W * s)
+        self._clear()
+        y, pad = ROWS_PAD * s, ROWS_PAD * s
+        for entry in view.entries():
+            self._draw_row(entry, pad, y, self.w - 2 * pad)
+            y += (ROW_H + ROW_GAP) * s
+        self._place()
+
+    def _clear(self) -> None:
+        c, colors = self.canvas, self.colors
+        reset_canvas(c)
+        self.configure(bg=colors.bg)
+        c.configure(width=self.w, height=self.h, bg=colors.bg)
+        c.bind("<ButtonPress-1>", self._on_press)
+        c.bind("<B1-Motion>", self._on_drag)
+        c.bind("<ButtonRelease-1>", self._on_release)
+        c.bind("<ButtonRelease-3>", lambda e: self.on_menu(e.x_root, e.y_root))
+
+    def _place(self) -> None:
+        if self.area is not None:
+            px, py = place(self.area, self.w, self.h, self._gap(), self.ui.s, self._edge())
+            self.geometry(f"{self.w}x{self.h}+{px}+{py}")
+
     def _draw(self, view: StripView) -> None:
-        """One line: each account in use one after the other, a thin line between them."""
+        """One line: each account in use one after the other, a thin line between them.
+        At the top of the screen: a row per account instead."""
+        if self.spot == "top":
+            self._draw_rows(view)
+            return
         c, s, colors, h = self.canvas, self.ui.s, self.colors, self.h
         z = self._sizes()
         pad, sep = 10 * s, SEPARATOR * s
         widths = [self._entry_width(entry, z) for entry in view.entries()]
         self.w = int(max(MIN_WIDTH * s, 2 * pad + sum(widths) + sep * (len(widths) - 1)))
-        reset_canvas(c)
-        self.configure(bg=colors.bg)
-        c.configure(width=self.w, height=h, bg=colors.bg)
-        c.bind("<ButtonPress-1>", self._on_press)
-        c.bind("<B1-Motion>", self._on_drag)
-        c.bind("<ButtonRelease-1>", self._on_release)
-        c.bind("<ButtonRelease-3>", lambda e: self.on_menu(e.x_root, e.y_root))
+        self._clear()
         x = pad
         for i, (entry, width) in enumerate(zip(view.entries(), widths)):
             if i:
@@ -507,9 +594,7 @@ class TaskbarStrip(tk.Toplevel):
                 x += sep
             self._draw_entry(entry, x, z)
             x += width
-        if self.area is not None:
-            px, py = place(self.area, self.w, h, self._gap(), s, self._edge())
-            self.geometry(f"{self.w}x{h}+{px}+{py}")
+        self._place()
 
     # ----- click / drag along the taskbar -----
     def _on_press(self, event: tk.Event) -> None:
