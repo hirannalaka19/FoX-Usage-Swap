@@ -1,11 +1,11 @@
 """Gemini accounts in the main window (mixed into the app class).
 
 Gemini accounts are the Google accounts Antigravity (App, IDE, CLI) signs in
-with, managed by Antigravity Manager's `am`. They live in their own list next to
-the Claude ones: auto-switch, alerts, the strip and every cswap action only ever
-see Claude accounts. This mixin loads them (on its own thread), filters and draws
-them, shows the Claude and Gemini accounts in use side by side in the summary, signs in new ones
-(`am login`) and switches through `am switch`.
+with. They live in their own list next to the Claude ones: auto-switch, alerts,
+the strip and every cswap action only ever see Claude accounts. This mixin loads
+them (on its own thread), filters and draws them, shows the Claude and Gemini
+accounts in use side by side in the summary, adds new ones (by opening Antigravity
+to sign in) and switches between them by rewriting Antigravity's own login.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from antigravity_data import AgAccount, AgState
 from cswap_actions import SwitchResult
 from cswap_data import recommend
 from error_log import log_exception
-from app_actions import ICON_COPY, ICON_DELETE, ICON_MAIL, ICON_SWITCH
+from app_actions import ICON_DELETE, ICON_MAIL, ICON_SWITCH
 from app_list import ICON_ADD
 from ui_ag_card import AgCardView, AntigravityCard, AntigravityRow, uses
 from ui_card import CardActions
@@ -74,7 +74,7 @@ class AntigravityMixin:
             state = loader()
         except Exception as exc:            # Antigravity must never stop the Claude list from loading
             log_exception("antigravity load", exc)
-            state = AgState((), (), datetime.now().astimezone(), f"Could not read Antigravity Manager: {exc}")
+            state = AgState((), (), datetime.now().astimezone(), f"Could not read Gemini accounts: {exc}")
         self.results.put(("antigravity", state))
 
     def _on_antigravity(self, state: AgState | None) -> None:
@@ -110,7 +110,7 @@ class AntigravityMixin:
         return AgCardView(
             account=acct, minute=int(now.timestamp() // 60), width=self.card_w,
             hosts=state.hosts_of(acct) if state else (), target=target,
-            command=f"am switch --target {target} {acct.email}",
+            command=acct.email,
             expanded=self.settings.is_expanded(acct.key) and not self.settings.compact,
             recommended=state is not None and ag.recommend(state, now) is acct,
         )
@@ -155,15 +155,15 @@ class AntigravityMixin:
         if state is None or not self._shows_ag():
             return None
         if state.error and not state.accounts:
-            return "Antigravity Manager did not answer", state.error
+            return "Could not read Gemini accounts", state.error
         unmanaged = state.unmanaged_email()
         host = state.current_host()
         if unmanaged and host is not None:
             return (f"Antigravity {host.short} uses {unmanaged}",
-                    "Antigravity Manager does not have this account, so its quota is unknown. "
-                    "Press + and choose Gemini account to add it.")
+                    "This account is not in FoX's list yet, so its quota is unknown. "
+                    "Its quota appears once Antigravity has it open.")
         if not state.accounts and not self.query:
-            return "No Gemini accounts yet", "Press + and choose Gemini account to sign one in."
+            return "No Gemini accounts yet", "Press + and sign into Antigravity to add one."
         return None
 
     def _draw_ag_message(self, title: str, detail: str) -> tk.Canvas:
@@ -272,7 +272,6 @@ class AntigravityMixin:
             items.append(MenuItem(ICON_SWITCH, "Switch to this account", lambda: self._ask_ag_switch(acct), t.BRAND))
         items += [
             MenuItem(ICON_ADD, "Add a Gemini account…", self._ask_add_gemini),
-            MenuItem(ICON_COPY, "Copy switch command", lambda: self._copy(f"am switch --target {target} {acct.email}")),
             MenuItem(ICON_MAIL, "Copy email", lambda: self._copy(acct.email)),
             MenuItem(ICON_DELETE, "Remove account…", lambda: self._ask_remove_gemini(acct), t.RED),
         ]
@@ -282,23 +281,23 @@ class AntigravityMixin:
         state = self.antigravity
         hosts = state.hosts_of(acct) if state else ()
         still = (f" {uses(hosts)} it now and stays signed in until you switch." if hosts else "")
-        body = (f"Antigravity Manager forgets {acct.email} and its saved Google login.{still} "
-                "You can add it again with + and Gemini account.")
+        body = (f"FoX forgets {acct.email} and its saved login.{still} Antigravity is not signed out. "
+                "You can add it again by signing into it in Antigravity.")
         self._dialog(title=f"Remove {acct.name}?", body=body, confirm="Remove", danger=True,
                      on_confirm=lambda _v: self._remove_gemini(acct))
 
     def _remove_gemini(self, acct: AgAccount) -> None:
         def work() -> SwitchResult:
             ag.delete(acct)
-            return SwitchResult(True, f"Removed {acct.name} from Antigravity Manager")
+            return SwitchResult(True, f"Removed {acct.name}")
         self._background("gemini remove", work)
 
     def _ask_add_gemini(self) -> None:
-        """Sign in a Google account with `am login`; Antigravity Manager saves it."""
+        """Open Antigravity so the user can sign a Google account in; FoX then picks it up."""
         if self._login_busy():
             return
-        body = ("A console window opens and your default browser shows the Google sign-in page. Sign in "
-                "with the Google account you want to use for Gemini in Antigravity. Antigravity Manager "
-                "saves it, and it shows up here. Nothing is switched.")
-        self._dialog(title="Add a Gemini account", body=body, confirm="Sign in",
-                     on_confirm=lambda _v: self._start_login(ag.start_login))
+        body = ("Antigravity opens. Sign in there with the Google account you want to use for Gemini "
+                "(or switch to it). FoX picks it up and it shows up here. Nothing else is switched.")
+        self._dialog(title="Add a Gemini account", body=body, confirm="Open Antigravity",
+                     on_confirm=lambda _v: self._start_login(
+                         ag.start_login, done="Sign in inside Antigravity; FoX will pick the account up"))

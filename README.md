@@ -90,10 +90,10 @@ to it for you. It is a friendly front end for [cswap](https://pypi.org/project/c
   <tr>
     <td colspan="2" valign="top">
       <h4>✦ Gemini accounts too</h4>
-      With <a href="https://github.com/lbjlaq/Antigravity-Manager">Antigravity Manager</a> installed,
-      the Gemini accounts you use in Antigravity appear next to the Claude ones: 5-hour and weekly
-      quota, the models each account can use, which one the Antigravity App, IDE or CLI is signed in
-      with, the best one to switch to, and switch, add and remove. Filter the list to VSCode
+      The Gemini accounts you use in <a href="https://antigravity.google">Antigravity</a> appear
+      next to the Claude ones: 5-hour and weekly quota (read straight from Google), the models each
+      account can use, which one Antigravity is signed in with, the best one to switch to, and
+      switch, add and remove. No Antigravity Manager needed. Filter the list to VSCode
       (Claude), Antigravity (Gemini) or both.
     </td>
   </tr>
@@ -111,8 +111,8 @@ to it for you. It is a friendly front end for [cswap](https://pypi.org/project/c
 - [cswap](https://pypi.org/project/claude-swap/) 1.4.0 or newer with at least one account added:
   `uv tool install claude-swap`, then `cswap add`
 - Claude Code, for signing in to accounts (on PATH or inside the VS Code extension)
-- Optional: [Antigravity Manager](https://github.com/lbjlaq/Antigravity-Manager) (its `am` command)
-  to see, add, switch and remove the Gemini accounts you use in Antigravity
+- Optional: [Antigravity](https://antigravity.google), signed in to at least one Google account,
+  to see, switch, add and remove your Gemini accounts (no Antigravity Manager needed)
 
 ## Installation
 
@@ -155,8 +155,10 @@ The [user guide](docs/guide.md) covers every screen, setting and key.
 Your logins stay with cswap; the app only reads the profile part of its files, never tokens. The
 only request the app sends is to `api.github.com` for the public release list (and at most once a
 day to PyPI for the cswap version). No account names, emails or usage leave your PC.
-Gemini logins stay with Antigravity Manager: the app drops the tokens in `am`'s answer as soon
-as it reads it, and asks `am` to fetch fresh quotas from Google at most every 5 minutes. See
+Gemini logins stay on your PC: the app keeps each Gemini account's login token in its own data
+folder only so it can refresh quota and switch, reads fresh quota straight from Google's Cloud
+Code API (the same endpoints Antigravity uses) at most every 5 minutes, and never sends tokens
+or emails anywhere else. See
 [SECURITY.md](SECURITY.md) for how update downloads and notification links are checked.
 
 ## Contributing

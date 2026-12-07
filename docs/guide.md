@@ -86,39 +86,40 @@ accounts and accounts with an expired login are never chosen.
 
 ## Gemini accounts
 
-Gemini accounts are the Google accounts you use for Gemini in Antigravity (App, IDE or CLI). Install
-[Antigravity Manager](https://github.com/lbjlaq/Antigravity-Manager): the app finds its `am`
-command in `%LOCALAPPDATA%\Antigravity Manager` and lists your Gemini accounts next to the Claude
-ones. Without Antigravity Manager nothing changes.
+Gemini accounts are the Google accounts you use for Gemini in [Antigravity](https://antigravity.google)
+(App, IDE or CLI). With Antigravity installed and signed in, the app lists your Gemini accounts next
+to the Claude ones. It reads their quota straight from Google, the same way Antigravity does, so
+Antigravity Manager is not needed. Without Antigravity nothing changes.
 
 ![Gemini accounts](img/antigravity.png)
 
 - Every card's picture says what it is: the orange Claude spark or the Gemini sparkle. Gemini plans
   have their own badge: Free, Pro (Gemini blue) and Ultra (Gemini violet).
 - **Gemini now**, under the Claude summary, has the Gemini account in use, the **best next** one
-  (not used by any Antigravity program, most room left; click it to switch) and the Antigravity
-  program it is signed in to.
+  (not in use, most room left; click it to switch) and the Antigravity program it is signed in to.
 - **All / VSCode / Antigravity** above the search box filters the list: VSCode for Claude accounts,
   Antigravity for Gemini accounts. The same choice is in Settings > Look > Accounts to list. In
   All, the Claude account in use and the Gemini account in use are the first two cards.
 - Each Gemini card shows the 5-hour and weekly quota, IN USE when an Antigravity program is signed
   in with it, BEST NEXT, and **Models**: the models the account can use with what is left of each,
   and the ones that are not part of its plan.
-- **Switch to this account** runs `am switch --target all <account>`. To switch only one program,
-  pick App, IDE or CLI in Settings > Accounts > Gemini switch signs in. The command is shown on
-  the card, with a copy button.
+- **Switch to this account** writes that account's login into Antigravity's own files (`~/.gemini`)
+  so Antigravity uses it. The account's email is shown on the card, with a copy button. (You may
+  need to reopen Antigravity for it to notice.)
 - **Add**: press + and choose **Gemini account** (or + straight away when the filter is on
-  Antigravity). A console window runs `am login` and your browser shows the Google sign-in page.
-- **Remove**: the "..." menu on a Gemini card has **Remove account…**, which runs `am delete` after
-  you confirm. Antigravity Manager forgets the account and its saved login.
-- If the program in use is signed in with an account Antigravity Manager does not have, a note says
-  so; add it with + and Gemini account to see its quota.
+  Antigravity). Antigravity opens; sign in there with the Google account you want. The app picks it
+  up and it appears here. Every account you have signed into Antigravity is remembered so you can
+  switch back to it later.
+- **Remove**: the "..." menu on a Gemini card has **Remove account…**, which drops the app's copy
+  of the account after you confirm. Antigravity itself is not signed out.
+- If Antigravity is signed in with an account the app has not seen yet, a note says so; its quota
+  appears once the app has picked it up.
 
 The account strip shows the Gemini account in use next to the Claude one, each with its logo, and
 the tray icon's tooltip names it too. Auto-switch, alerts, the tray menu, the taskbar and the
 bubble stay with your Claude accounts.
-The app asks Antigravity Manager for fresh quotas (`am refresh`) at most every 5 minutes; in
-between it shows the quotas Antigravity Manager last saved.
+The app reads fresh quotas straight from Google (the same endpoints Antigravity uses) at most
+every 5 minutes; in between it shows the last quotas it saved.
 
 ## Tray, taskbar, bubble and notifications
 

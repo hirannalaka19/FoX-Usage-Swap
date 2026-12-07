@@ -36,7 +36,7 @@ def gemini_strip_view(state: AgState | None, now: datetime) -> StripView | None:
     where = f"Antigravity {host.short}" + (" · open" if host.running else "")
     acct = state.in_use()
     if acct is None:
-        return StripView(host.email, None, (), "not in Antigravity Manager", kind="gemini", where=where)
+        return StripView(host.email, None, (), "not in FoX's list yet", kind="gemini", where=where)
     plan = acct.plan.label if acct.plan is not None else ""
     look = {"kind": "gemini", "where": where, "plan_kind": acct.plan.kind if acct.plan is not None else ""}
     if acct.blocked:

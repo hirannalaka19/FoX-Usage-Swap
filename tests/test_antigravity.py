@@ -1,11 +1,10 @@
-"""Antigravity accounts: reading `am` output (without keeping tokens), the loader,
+"""Gemini accounts: reading store records (without keeping tokens), the loader,
 switching, and how the window lists and filters them next to the Claude accounts.
 
-No test runs the real Antigravity Manager: conftest makes `find_am` answer
-"not installed", and every `am` call here goes to a fake."""
+No test touches the real store, Google or ~/.gemini: conftest reports Antigravity
+as not installed and points the store IO at a temp folder; loaders are injected."""
 
 import json
-import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -175,11 +174,6 @@ def test_not_ready_is_not_ready():
     assert cli.target == "cli" and not cli.ready and not cli.running
 
 
-def test_unreadable_current_output_is_reported():
-    state = ag.Loader(run=fake_am([], current="something new\n"), installed=lambda: True)()
-    assert len(state.accounts) == 1 and state.hosts == () and "which account" in state.error
-
-
 def test_in_use_prefers_a_running_program():
     state = state_of(raw_account("design"), raw_account("research"))
     assert state.current_host().target == "app" and state.in_use().name == "Design"
@@ -192,71 +186,72 @@ def test_an_account_the_manager_does_not_have_is_reported():
     assert state.in_use() is None and state.unmanaged_email() == "design@example.com"
 
 
-# ---------- running am ----------
+# ---------- the store-backed loader (no Antigravity Manager) ----------
 
-def test_run_am_errors_never_include_the_output(monkeypatch):
-    monkeypatch.setattr(ag, "find_am", lambda: "am.exe")
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 2, SECRET, SECRET))
-    with pytest.raises(AmError) as err:
-        ag.run_am(["list", "--json"])
-    assert SECRET not in str(err.value) and "exit code 2" in str(err.value)
+def account_record(name="design", **extra):
+    rec = raw_account(name, **extra)
+    rec["token"] = {"refresh_token": f"refresh-{name}", "access_token": "a", "token_type": "Bearer"}
+    return rec
 
 
-def test_run_am_without_the_manager_installed():
-    with pytest.raises(AmError, match="not installed"):
-        ag.run_am(["list"])
+def make_loader(records, *, active="design@example.com", running=True, refresh=None, fail=False, calls=None,
+                clock=None):
+    def do_refresh(record):
+        if calls is not None:
+            calls.append(record["email"])
+        if fail:
+            raise ag.gemini_api.GeminiApiError("Google is down")
+        return refresh if refresh is not None else {"subscription_tier": "ultra", "raw_tier": "g1-ultra-tier",
+                                                    "is_forbidden": False, "quota_groups": [], "models": []}
+    return ag.Loader(records=lambda: [dict(r) for r in records], active=lambda: active,
+                     running=lambda: running, refresh=do_refresh, save_quota=lambda e, q: None,
+                     installed=lambda: True, clock=clock or (lambda: 0.0))
 
 
-def test_loader_is_off_when_the_manager_is_not_installed():
-    assert ag.Loader()() is None                    # conftest: find_am finds nothing
+def test_loader_is_off_when_antigravity_is_not_installed():
+    assert ag.Loader()() is None                    # conftest: antigravity_installed() is False
 
 
-def fake_am(calls, accounts=None, current=CURRENT, fail=()):
-    def run(args, timeout=ag.AM_TIMEOUT_S):
-        calls.append(args[0])
-        if args[0] in fail:
-            raise AmError(f"`am {args[0]}` failed (exit code 1).")
-        if args[0] == "list":
-            return json.dumps(accounts if accounts is not None else [raw_account()])
-        return current if args[0] == "current" else ""
-    return run
+def test_loader_reads_the_store_and_marks_the_account_in_use():
+    state = make_loader([account_record("design"), account_record("research")])()
+    assert [a.name for a in state.accounts] == ["Design", "Research"]
+    assert state.in_use().name == "Design" and state.current_host().running and state.error is None
 
 
-def test_loader_refreshes_quotas_at_most_every_few_minutes():
+def test_loader_refreshes_quota_at_most_every_few_minutes():
     calls, clock = [], [1000.0]
-    loader = ag.Loader(run=fake_am(calls), clock=lambda: clock[0], installed=lambda: True)
-    state = loader()
-    assert calls == ["refresh", "list", "current"] and state.in_use().name == "Design" and state.error is None
+    loader = make_loader([account_record("design")], calls=calls, clock=lambda: clock[0])
+    loader()
+    assert calls == ["design@example.com"]          # refreshed on the first read
     clock[0] += 60
     loader()
-    assert calls[3:] == ["list", "current"]
+    assert calls == ["design@example.com"]          # too soon: not again
     clock[0] += ag.QUOTA_REFRESH_S
     loader()
-    assert calls[5:] == ["refresh", "list", "current"]
+    assert calls == ["design@example.com", "design@example.com"]
 
 
-def test_a_failed_quota_refresh_still_shows_the_saved_quotas():
-    loader = ag.Loader(run=fake_am([], fail=("refresh",)), installed=lambda: True)
-    state = loader()
-    assert len(state.accounts) == 1 and "refresh" in state.error
+def test_a_failed_quota_refresh_still_shows_the_saved_quota():
+    state = make_loader([account_record("design")], fail=True)()
+    assert len(state.accounts) == 1 and "last known" in state.error
 
 
-def test_a_failed_list_is_an_error_state():
-    state = ag.Loader(run=fake_am([], fail=("list",)), installed=lambda: True)()
-    assert state.accounts == () and "list" in state.error
-
-
-def test_switch_names_the_target_and_the_account_id():
-    calls = []
-    (a,) = ag.parse_accounts(json.dumps([raw_account()]))
-    ag.switch(a, "app", run=lambda args: calls.append(args))
-    assert calls == [["switch", "--target", "app", "id-design"]]
+def test_switch_refreshes_the_login_and_writes_it():
+    applied = {}
+    (a,) = ag.parse_accounts(json.dumps([account_record("design")]))
+    ag.switch(a, "all",
+              refresh_token=lambda saved: ("fresh-access", 3600),
+              record_for=lambda e: {"token": {"refresh_token": "r"}},
+              apply=lambda email, token, exp: applied.update(email=email, token=token))
+    assert applied == {"email": "design@example.com", "token": "fresh-access"}
     with pytest.raises(AmError):
-        ag.switch(a, "everything", run=lambda args: calls.append(args))
-    flag_like = ag.parse_accounts(json.dumps([raw_account("x", ident="--restart")]))[0]
-    with pytest.raises(AmError):
-        ag.switch(flag_like, "app", run=lambda args: calls.append(args))
-    assert len(calls) == 1
+        ag.switch(a, "everything")
+
+
+def test_switch_without_a_saved_login_is_refused():
+    (a,) = ag.parse_accounts(json.dumps([raw_account("design")]))      # no token in the record
+    with pytest.raises(AmError, match="saved login"):
+        ag.switch(a, "all", record_for=lambda e: {"email": e})
 
 
 # ---------- list helpers ----------
@@ -369,7 +364,7 @@ def test_switch_goes_to_am_with_the_chosen_target(make_app, monkeypatch):
     app._ask_ag_switch(research)
     base_pump(app, lambda: calls)
     assert calls == [("id-research", "app")]
-    assert app.rows[research.key].view.command == "am switch --target app research@example.com"
+    assert app.rows[research.key].view.command == "research@example.com"
 
 
 def test_a_second_click_does_not_start_a_second_switch(make_app, monkeypatch):
@@ -430,9 +425,9 @@ def test_a_note_when_the_program_uses_an_account_the_manager_lacks(make_app):
     assert app.ag_message is not None and app.ag_message.winfo_manager() == "grid"
     c = app.ag_message
     texts = " ".join(c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text")
-    assert "design@example.com" in texts and "does not have" in texts
+    assert "design@example.com" in texts and "not in FoX's list yet" in texts
     text = summary_text(app)                              # a long email is shortened; the tooltip has it whole
-    assert "design@exa" in text and "App · open" in text and "not in Antigravity Manager" in text
+    assert "design@exa" in text and "App · open" in text and "not in FoX's list yet" in text
 
 
 def test_a_manager_error_is_shown_and_the_claude_list_still_works(make_app):
@@ -495,7 +490,7 @@ def test_an_old_antigravity_filter_setting_becomes_gemini():
 def test_add_account_asks_claude_or_gemini(make_app, monkeypatch):
     app = ag_app(make_app)
     started = []
-    monkeypatch.setattr(ag, "start_login", lambda: started.append("am login") or FakeProc())
+    monkeypatch.setattr(ag, "start_login", lambda: started.append("open antigravity"))
     app._ask_add_account()
     (dialog,) = base.dialogs(app)
     texts = " ".join(dialog.canvas.itemcget(i, "text") for i in dialog.canvas.find_all()
@@ -504,7 +499,7 @@ def test_add_account_asks_claude_or_gemini(make_app, monkeypatch):
     dialog._other(app._ask_add_gemini)                   # the "Gemini account" button
     (gemini,) = base.dialogs(app)
     gemini._confirm()
-    assert started == ["am login"] and app.login_proc is not None
+    assert started == ["open antigravity"]
     base.close_dialogs(app)
 
 
@@ -528,7 +523,8 @@ def test_without_the_manager_add_account_is_claude_only(make_app):
     base.close_dialogs(app)
 
 
-def test_gemini_sign_in_without_the_manager_says_so():
+def test_gemini_sign_in_without_antigravity_says_so(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))          # no Antigravity under this empty folder
     with pytest.raises(AmError, match="not installed"):
         ag.start_login()
 
@@ -542,15 +538,11 @@ class FakeProc:
 
 # ---------- remove, icons, order ----------
 
-def test_delete_names_the_account_id():
-    calls = []
+def test_delete_forgets_the_account_by_email():
+    forgotten = []
     (a,) = ag.parse_accounts(json.dumps([raw_account()]))
-    ag.delete(a, run=lambda args: calls.append(args))
-    assert calls == [["delete", "id-design"]]
-    flag_like = ag.parse_accounts(json.dumps([raw_account("x", ident="-all")]))[0]
-    with pytest.raises(AmError):
-        ag.delete(flag_like, run=lambda args: calls.append(args))
-    assert len(calls) == 1
+    ag.delete(a, forget=forgotten.append)
+    assert forgotten == ["design@example.com"]
 
 
 def menu_labels(app):
@@ -566,8 +558,7 @@ def test_card_menu_has_add_and_remove_and_remove_asks_first(make_app, monkeypatc
     research = app.antigravity.by_email("research@example.com")
     app._open_ag_menu(research, 100, 100)
     labels, menu = menu_labels(app)
-    assert labels == ["Switch to this account", "Add a Gemini account…", "Copy switch command", "Copy email",
-                      "Remove account…"]
+    assert labels == ["Switch to this account", "Add a Gemini account…", "Copy email", "Remove account…"]
     menu.destroy()
     app._ask_remove_gemini(research)
     (dialog,) = base.dialogs(app)
@@ -694,7 +685,7 @@ def test_gemini_strip_view_says_why_there_are_no_numbers():
     signed_out = signed_out.replace("ple.com", "       ")
     assert app_surfaces.gemini_strip_view(state_of(raw_account("design"), current=signed_out), NOW) is None
     unmanaged = app_surfaces.gemini_strip_view(state_of(raw_account("research")), NOW)
-    assert (unmanaged.name, unmanaged.note, unmanaged.pct) == ("design@example.com", "not in Antigravity Manager", None)
+    assert (unmanaged.name, unmanaged.note, unmanaged.pct) == ("design@example.com", "not in FoX's list yet", None)
     blocked = app_surfaces.gemini_strip_view(state_of(raw_account("design", disabled=True)), NOW)
     assert (blocked.note, blocked.parts) == ("blocked", ())
     assert app_surfaces.gemini_tooltip(None) == ""
@@ -758,7 +749,7 @@ def test_in_use_sides_carry_the_limits_or_say_why_not():
     blocked = in_use.gemini_in_use(state_of(raw_account("design", disabled=True)), NOW)
     assert (blocked.note, blocked.gauges) == ("blocked", ())
     unmanaged = in_use.gemini_in_use(state_of(raw_account("research")), NOW)
-    assert (unmanaged.name, unmanaged.note) == ("design@example.com", "not in Antigravity Manager")
+    assert (unmanaged.name, unmanaged.note) == ("design@example.com", "not in FoX's list yet")
     nobody = in_use.claude_in_use(None, None, NOW, "VSCode")
     assert (nobody.name, nobody.note, nobody.best) == ("No account in use", "switch to an account", None)
 

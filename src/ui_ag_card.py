@@ -3,7 +3,7 @@
 A Gemini account is a Google account that Antigravity signs in with. The cards
 share the Claude card's look and its ring gauges (5-hour and weekly quota), and
 add the Antigravity programs signed in with the account and the models it can
-use. Switching goes through Antigravity Manager; there is no rename, re-login or
+use. Switching rewrites Antigravity's own login; there is no rename, re-login or
 drag to reorder here.
 """
 
@@ -207,7 +207,7 @@ class AntigravityCard(AccountCard):
         cw = 34 * s
         copy = canvas_button(self, self.ui, (right - cw, y + 5 * s, right, y + h - 5 * s), tag="copy",
                              icon=ICON_COPY, fg=t.BLUE, bg=t.BLUE_SOFT, hover=t.BLUE_HOVER, radius=7 * s,
-                             tip="Copy the switch command", command=lambda: self._copy(copy))
+                             tip="Copy the email", command=lambda: self._copy(copy))
         self.create_text(pad + 14 * s, y + h / 2, text="›", anchor="w", fill=t.BRAND, font=f.mono)
         cmd = t.ellipsize(f.mono, self.view.command, right - cw - pad - 34 * s)
         self.create_text(pad + 28 * s, y + h / 2, text=cmd, anchor="w", fill=t.TEXT, font=f.mono, tags=("cmd",))
@@ -220,7 +220,7 @@ class AntigravityCard(AccountCard):
         if view.hosts:
             self._status_bar(y, h, f"{uses(view.hosts)} this account", t.BRAND, t.BRAND_SOFT, ICON_CHECK)
         elif a.blocked:
-            self._status_bar(y, h, "Fix it in Antigravity Manager first", t.MUTED, t.SURFACE_2, None)
+            self._status_bar(y, h, "Fix it in Antigravity first", t.MUTED, t.SURFACE_2, None)
         else:
             canvas_button(self, self.ui, (pad, y, self.w - pad, y + h), tag="switch",
                           label="Switch to this account", icon=ICON_SWITCH, fg=t.ON_SOLID,
