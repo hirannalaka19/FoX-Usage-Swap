@@ -253,7 +253,8 @@ class AntigravityMixin:
         if room is not None:
             others = self.header.winfo_reqheight() + int((TOOLBAR_ROOM if not self.list_folded else 0) * self.s)
             scale = min(scale, (room - others) / ((CARD_H + 8) * self.s))
-        return max(1.0, math.floor(scale / CARD_SCALE_STEP) * CARD_SCALE_STEP)
+        steps = math.floor(scale / CARD_SCALE_STEP + 0.1)         # a pixel or two short of a step still counts
+        return max(1.0, round(steps * CARD_SCALE_STEP, 2))
 
     def _card_ui(self, scale: float) -> t.Ui:
         """Fonts and pixel scale for the card at `scale` times its normal size (cached per size)."""

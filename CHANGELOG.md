@@ -6,6 +6,13 @@ All notable changes to FoX Usage Swap. The format follows
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-08
+
+### Fixed
+- The "In use now" card could be drawn one size step too small when the window width was a pixel
+  short of a step. This also stopped the 1.3.0 build, so 1.3.1 is the first release with the
+  changes listed under 1.3.0.
+
 ## [1.3.0] - 2026-12-08
 
 ### Added
@@ -102,7 +109,8 @@ All notable changes to FoX Usage Swap. The format follows
 - First version: every account's 5-hour, 7-day and model limits, switching, auto-switch, tray icon,
   re-login and removing accounts.
 
-[Unreleased]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/hirannalaka19/FoX-Usage-Swap/releases/tag/v1.1.0

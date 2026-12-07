@@ -221,6 +221,11 @@ def test_a_wider_window_draws_a_bigger_card(make_app, tmp_path):
     normal = summary_height(app)
     app._view_width = lambda: int(app.win_w * 1.5)
     assert app._card_scale() == pytest.approx(1.5)
+    app.win_w = 401                                               # an odd width rounds a pixel short
+    app._view_width = lambda: int(401 * 1.5)
+    assert app._card_scale() == pytest.approx(1.5)
+    app.win_w = 400
+    app._view_width = lambda: 600
     assert summary_height(app) > normal * 1.4 and not app.errors
     app._view_width = lambda: app.win_w * 10
     assert app._card_scale() == pytest.approx(2.5)                # no bigger than this
