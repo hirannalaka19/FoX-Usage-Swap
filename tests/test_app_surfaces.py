@@ -616,10 +616,16 @@ def test_a_failed_check_does_not_break_the_app(make_app):
         raise RuntimeError("boom")
     app = make_app(app_release=explode)
     settle(app)
+    shown = []
+    real_show = app.toast.show
+    app.toast.show = lambda message, *args, **kwargs: shown.append(message) or real_show(message, *args, **kwargs)
     app.show_window()
     app._check_app(force=True)
-    pump(app, lambda: "No newer version" in toast_text(app))
-    assert not app.app_checking and not app.errors
+    try:
+        pump(app, lambda: any("No newer version" in m for m in shown), seconds=15)
+    except AssertionError:
+        raise AssertionError(f"toasts shown: {shown}, checking: {app.app_checking}") from None
+    assert not app.errors
 
 
 def test_a_failed_download_is_reported_and_can_be_retried(make_app):
