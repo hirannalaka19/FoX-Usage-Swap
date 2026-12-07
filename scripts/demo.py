@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import ui_theme as t  # noqa: E402
 from app_window import FoxUsageSwapApp, Services  # noqa: E402
+from antigravity_data import AgState, Host, parse_accounts, with_hosts  # noqa: E402
 from cswap_data import CswapSettings, Profile, Snapshot, parse_snapshot  # noqa: E402
 
 HISTORY_DAYS = 30
@@ -99,6 +100,47 @@ def write_demo_history(path: Path, now: datetime | None = None) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+# Antigravity: name, tier, 5h % used, weekly % used, hosts signed in with it
+AG_ACCOUNTS = (
+    ("design", "PRO", 34.0, 18.0, ("app", "cli")),
+    ("research", "ULTRA", 72.0, 55.0, ()),
+    ("sandbox", "FREE", 8.0, 4.0, ()),
+)
+AG_MODELS = (
+    ("gemini-4-hydrogen-high", "Gemini 4 Hydrogen (High)"), ("gemini-4-hydrogen-medium", "Gemini 4 Hydrogen (Medium)"),
+    ("gemini-4-hydrogen-low", "Gemini 4 Hydrogen (Low)"), ("gemini-3-flash", "Gemini 3 Flash"),
+    ("gemini-3.1-flash-image", "Gemini 3.1 Flash Image"), ("gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite"),
+    ("claude-opus-5-5-disabled", "Claude Opus 5.5"), ("claude-sonnet-5-5-disabled", "Claude Sonnet 5.5"),
+    ("gemini-4-neon-disabled", "Gemini 4 Neon"), ("tab_flash_lite_preview", None),
+)
+AG_HOSTS = (("app", "Antigravity App (Classic)"), ("ide", "Antigravity IDE"), ("plugin", "Antigravity Plugin (ACP)"),
+            ("cli", "Antigravity CLI (agy)"))
+
+
+def demo_antigravity() -> AgState:
+    """Made-up Antigravity accounts, read through the same parser as `am list --json`."""
+    now = datetime.now(timezone.utc)
+    rows = []
+    for i, (name, tier, five, week, _hosts) in enumerate(AG_ACCOUNTS):
+        five_reset = (now + timedelta(hours=1, minutes=40 + 25 * i)).isoformat()
+        week_reset = (now + timedelta(days=3 + i, hours=5)).isoformat()
+        models = [{"name": n, "display_name": d, "percentage": round(100 - five * (0.6 + 0.1 * k)),
+                   "reset_time": "" if n.endswith("-disabled") else five_reset} for k, (n, d) in enumerate(AG_MODELS)]
+        rows.append({
+            "id": f"demo-{i}", "email": f"{name}@example.com", "name": name.title(), "disabled": False,
+            "token": {"access_token": "never-read", "refresh_token": "never-read"},
+            "quota": {"subscription_tier": tier, "is_forbidden": False, "last_updated": int(now.timestamp()) - 120,
+                      "models": models, "quota_groups": [{"display_name": "Gemini Models", "buckets": [
+                          {"window": "5h", "remaining_fraction": 1 - five / 100, "reset_time": five_reset},
+                          {"window": "weekly", "remaining_fraction": 1 - week / 100, "reset_time": week_reset},
+                      ]}]},
+        })
+    signed_in = {target: f"{name}@example.com" for name, *_rest, hosts in AG_ACCOUNTS for target in hosts}
+    hosts = tuple(Host(target, label, signed_in.get(target), running=target == "app", ready=target in ("app", "cli"))
+                  for target, label in AG_HOSTS)
+    return AgState(with_hosts(parse_accounts(json.dumps(rows)), hosts), hosts, now)
+
+
 def demo_services(folder: Path, theme: str = "dark", view: str = "focus", **overrides: object) -> Services:
     """Services that read the demo accounts and keep settings and history inside `folder`."""
     settings = {"theme": theme, "view": view, "main_email": "studio@example.com", "auto_switch": True,
@@ -107,7 +149,7 @@ def demo_services(folder: Path, theme: str = "dark", view: str = "focus", **over
     write_demo_history(folder / "history.jsonl")
     return Services(load=demo_snapshot, settings_path=folder / "settings.json",
                     history_path=folder / "history.jsonl", tray=False, system_features=False,
-                    versions=lambda _force: ("1.4.0", "1.4.0"))
+                    versions=lambda _force: ("1.4.0", "1.4.0"), load_antigravity=demo_antigravity)
 
 
 def main(argv: list[str]) -> None:
