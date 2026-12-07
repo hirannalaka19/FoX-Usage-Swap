@@ -266,25 +266,27 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
                       font=f.small)
 
     def _draw_summary(self) -> None:
+        if self._ag_available():                 # Claude and Gemini: the "In use now" card
+            self._draw_in_use_card()
+            return
         accounts = self._accounts()
         now = datetime.now(timezone.utc)
         active = self._active_account()
         best = self._account_by_number(recommend(accounts, now) or -1)
         auto_on = self.settings.auto_switch
         cols = [
-            ("CLAUDE NOW" if self._ag_available() else "ACTIVE NOW", self._with_plan(active), "BRAND", icons.PERSON),
+            ("ACTIVE NOW", self._with_plan(active), "BRAND", icons.PERSON),
             ("BEST NEXT", best.name if best else "—", "GREEN" if best else "MUTED", icons.ARROW_UP),
             ("AUTO-SWITCH", f"On · {self.settings.auto_switch_pct}% of 5h" if auto_on else "Off",
              "GREEN" if auto_on else "MUTED", icons.SWITCH),
         ]
-        if not self._changed("summary", (*cols, best.number if best else None, self.settings.main_email,
-                                         self._ag_summary_key())):
+        if not self._changed("summary", (*cols, best.number if best else None, self.settings.main_email)):
             return
         c, s, f = self.summary, self.s, self.fonts
         reset_canvas(c)
         w = self._view_width() - 2 * self.margin
         h = (SUMMARY_H - 8) * s
-        c.configure(height=int(SUMMARY_H * s + self._draw_ag_summary(c, SUMMARY_H * s, w)))
+        c.configure(height=int(SUMMARY_H * s))
         put(c, self.margin, 0, self.shapes.rounded(w, h, 12 * s, t.SURFACE_2))
         col_w = w / len(cols)
         for i, (label, value, token, icon) in enumerate(cols):

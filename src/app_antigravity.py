@@ -4,7 +4,7 @@ Gemini accounts are the Google accounts Antigravity (App, IDE, CLI) signs in
 with, managed by Antigravity Manager's `am`. They live in their own list next to
 the Claude ones: auto-switch, alerts, the strip and every cswap action only ever
 see Claude accounts. This mixin loads them (on its own thread), filters and draws
-them, shows the Gemini account in use in the summary, signs in new ones
+them, shows the Claude and Gemini accounts in use side by side in the summary, signs in new ones
 (`am login`) and switches through `am switch`.
 """
 
@@ -12,21 +12,22 @@ from __future__ import annotations
 
 import threading
 import tkinter as tk
-from datetime import datetime
-
-import ui_icons as icons
+from datetime import datetime, timezone
 
 import antigravity_data as ag
+import in_use
 import ui_theme as t
 import view
 from antigravity_data import AgAccount, AgState
 from cswap_actions import SwitchResult
+from cswap_data import recommend
 from error_log import log_exception
 from app_actions import ICON_COPY, ICON_DELETE, ICON_MAIL, ICON_SWITCH
 from app_list import ICON_ADD
 from ui_ag_card import AgCardView, AntigravityCard, AntigravityRow, uses
 from ui_card import CardActions
 from ui_details import DetailActions
+from ui_now import draw_now_card
 from ui_plan import draw_sparkle
 from ui_shapes import put
 from ui_widgets import MenuItem, PopupMenu, canvas_button, hover_bind, reset_canvas
@@ -36,7 +37,6 @@ PROVIDER_LABELS = {"all": "All", "claude": "VSCode", "gemini": "Antigravity"}
 PROVIDER_TIPS = {"all": "Show Claude and Gemini accounts", "claude": "Show Claude accounts (VS Code)",
                  "gemini": "Show Gemini accounts (Antigravity)"}
 FILTER_H = 32                    # the All / Claude / Antigravity switch above the search box
-AG_SUMMARY_H = 58                # the Gemini row under the summary: now, best next, program
 GEMINI = "GEMINI"
 
 
@@ -182,74 +182,37 @@ class AntigravityMixin:
         return c
 
     # ----- summary line and filter -----
-    def _ag_summary_key(self) -> tuple:
+    def _draw_in_use_card(self) -> None:
+        """The summary when Gemini accounts are there too: the Claude and the Gemini account in use,
+        side by side, each with its limits and a button to switch to the best one next."""
+        now = datetime.now(timezone.utc)
+        best = self._account_by_number(recommend(self._accounts(), now) or -1)
+        auto_on, auto_pct = self.settings.auto_switch, self.settings.auto_switch_pct
+        claude = in_use.claude_in_use(self._active_account(), best, now,
+                                      f"VSCode · auto at {auto_pct}%" if auto_on else "VSCode · auto off")
+        gemini = in_use.gemini_in_use(self.antigravity, now)
+        ag_best = ag.recommend(self.antigravity, now)
+        if not self._changed("summary", (claude, gemini, best.number if best else None,
+                                         ag_best.email if ag_best else None, self.settings.main_email)):
+            return
+        c, s = self.summary, self.s
+        reset_canvas(c)
+        width = self._view_width() - 2 * self.margin
+        c.configure(height=int(draw_now_card(c, self.ui, self.margin, 0, width, (claude, gemini)) + 8 * s))
+        if best is not None:
+            hover_bind(c, "best", tip=f"Click to switch Claude to {best.name} (Ctrl+B)")
+            c.tag_bind("best", "<ButtonRelease-1>", lambda _e: self._ask_switch(best))
+        if ag_best is not None:
+            hover_bind(c, "agbest", tip=f"Click to switch Antigravity to {ag_best.name}")
+            c.tag_bind("agbest", "<ButtonRelease-1>", lambda _e: self._ask_ag_switch(ag_best))
+        main = self._main_account()
+        main_note = f", main account {main.name}" if main else ""
+        hover_bind(c, "auto", tip=f"Auto-switch on at {auto_pct}% of 5h{main_note}. Click to turn off" if auto_on
+                   else f"Click to switch automatically at {auto_pct}% of the 5-hour limit")
+        c.tag_bind("auto", "<ButtonRelease-1>", lambda _e: self.apply_setting("auto_switch", not auto_on))
         state = self.antigravity
-        if state is None:
-            return ()
-        host = state.current_host()
-        acct = state.in_use()
-        best = ag.recommend(state, datetime.now().astimezone())
-        return (host.target if host else None, host.email if host else None, host.running if host else None,
-                acct.name if acct else None, acct.plan.label if acct and acct.plan else None,
-                best.email if best else None, state.error)
-
-    def _draw_ag_summary(self, c: tk.Canvas, y: float, width: float) -> float:
-        """Gemini's row under the summary, laid out like Claude's: now, best next, program.
-        Returns the height used."""
-        state = self.antigravity
-        if state is None:
-            return 0
-        s, f = self.s, self.fonts
-        h = (AG_SUMMARY_H - 8) * s
-        put(c, self.margin, y, self.shapes.rounded(width, h, 12 * s, t.SURFACE_2))
-        best = ag.recommend(state, datetime.now().astimezone())
-        now_value, now_token, now_tip = self._ag_in_use_text(state)
-        cols = [
-            (f"{GEMINI} NOW", now_value, now_token, now_tip, "agnow", None),
-            ("BEST NEXT", best.name if best else "—", "GREEN" if best else "MUTED",
-             f"Click to switch Antigravity to {best.name}" if best else "No other Gemini account has more room",
-             "agbest", (lambda: self._ask_ag_switch(best)) if best else None),
-            ("PROGRAM", *self._ag_program_text(state), "agprog", None),
-        ]
-        col_w = width / len(cols)
-        for i, (label, value, token, tip, tag, command) in enumerate(cols):
-            x = self.margin + col_w * i + 14 * s
-            if i == 0:
-                draw_sparkle(c, self.ui, x, y + 16 * s, 11, tags=(tag,))
-            else:
-                c.create_text(x + 5 * s, y + 16 * s, text=icons.ARROW_UP if i == 1 else icons.MONITOR,
-                              fill=t.FAINT, font=f.icon_small, tags=(tag,))
-            c.create_text(x + 15 * s, y + 16 * s, text=label, anchor="w", fill=t.FAINT, font=f.tiny, tags=(tag,))
-            c.create_text(x, y + 33 * s, text=t.ellipsize(f.strong, value, col_w - 22 * s), anchor="w",
-                          fill=t.color(token), font=f.strong, tags=(tag,))
-            hover_bind(c, tag, tip=tip, cursor="hand2" if command else "arrow")
-            if command is not None:
-                c.tag_bind(tag, "<ButtonRelease-1>", lambda _e, run=command: run())
-            if i:
-                lx = self.margin + col_w * i
-                c.create_line(lx, y + 12 * s, lx, y + h - 12 * s, fill=t.EDGE)
-        return AG_SUMMARY_H * s
-
-    @staticmethod
-    def _ag_in_use_text(state: AgState) -> tuple[str, str, str]:
-        host = state.current_host()
-        if host is None or not host.email:
-            return "Not signed in", "MUTED", "No Antigravity program is signed in"
-        acct = state.in_use()
-        where = f"Antigravity {host.short}" + (" (open)" if host.running else "")
-        if acct is None:
-            return host.email, "TEXT", f"{where} · {host.email} · not in Antigravity Manager"
-        plan = f" · {acct.plan.label}" if acct.plan else ""
-        return f"{acct.name}{plan}", "GEMINI_BLUE", f"{where} · {acct.email}"
-
-    @staticmethod
-    def _ag_program_text(state: AgState) -> tuple[str, str, str]:
-        """Which Antigravity program the 'now' account belongs to: 'App · open'."""
-        host = state.current_host()
-        if host is None or not host.email:
-            return "—", "MUTED", "No Antigravity program is signed in"
-        signed_in = ", ".join(f"{h.label}: {h.email}" for h in state.hosts if h.email)
-        return (f"{host.short} · open" if host.running else host.short), "TEXT", signed_in
+        signed_in = ", ".join(f"{h.label}: {h.email}" for h in state.hosts if h.email) if state else ""
+        hover_bind(c, "agnow", tip=signed_in or "No Antigravity program is signed in", cursor="arrow")
 
     def _draw_provider_filter(self, c: tk.Canvas, y: float, right: float) -> float:
         """All / Claude / Gemini; returns the height used."""
