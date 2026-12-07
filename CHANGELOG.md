@@ -13,7 +13,9 @@ All notable changes to FoX Usage Swap. The format follows
   (`am switch`), add (`am login`) and remove (`am delete`).
 - An All / VSCode / Antigravity filter above the search box, and a Gemini row under the summary
   (now, best next, program). The Claude and Gemini accounts in use lead the list.
-- Account pictures show a Claude spark or the Gemini sparkle; Gemini plans have their own badges.
+- Account pictures show the Claude or the Gemini logo; Gemini plans have their own badges.
+- The account strip shows the Gemini account in use next to the Claude one, each with its logo,
+  and the tray tooltip names it too.
 - + asks whether to add a Claude or a Gemini account.
 - Settings: Accounts to list, and which Antigravity program a Gemini switch signs in.
 

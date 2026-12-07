@@ -43,6 +43,7 @@ from system_integration import SingleInstance
 from ui_card import AccountCard, CardActions, CardView, RedrawCanvas
 from ui_compact import CompactRow
 from ui_details import DetailActions
+from ui_logos import draw_logo
 from ui_shapes import Shapes, put
 from ui_widgets import Toast, Tooltips, canvas_button, hover_bind, reset_canvas
 from window_manager import Geometry, WindowManager
@@ -289,7 +290,10 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         for i, (label, value, token, icon) in enumerate(cols):
             x = self.margin + col_w * i + 14 * s
             tags = ("best",) if label == "BEST NEXT" and best else ("auto",) if label == "AUTO-SWITCH" else ()
-            c.create_text(x + 5 * s, 16 * s, text=icon, fill=t.FAINT, font=f.icon_small, tags=tags)
+            if i == 0:
+                draw_logo(c, self.ui, x, 16 * s, "claude", 11, tags=tags)
+            else:
+                c.create_text(x + 5 * s, 16 * s, text=icon, fill=t.FAINT, font=f.icon_small, tags=tags)
             c.create_text(x + 15 * s, 16 * s, text=label, anchor="w", fill=t.FAINT, font=f.tiny, tags=tags)
             c.create_text(x, 33 * s, text=t.ellipsize(f.strong, value, col_w - 22 * s), anchor="w",
                           fill=t.color(token), font=f.strong, tags=tags)

@@ -2,8 +2,9 @@
 
 Windows only puts tray icons on the main monitor's taskbar, so on a second
 monitor there is nothing to glance at. This is a small borderless window that
-sits on top of that monitor's taskbar: a usage ring, the account's name and
-its limits. Click it to bring the app's window back, drag it sideways to move
+sits on top of that monitor's taskbar: for each account in use (Claude, and
+Gemini when Antigravity Manager is installed) its logo, a usage ring, the
+account's name and its limits. Click it to bring the app's window back, drag it sideways to move
 it along the taskbar, right-click for a menu.
 
 It stands in for the app's window while that is away in the tray: the app
@@ -39,6 +40,7 @@ from PIL import ImageGrab
 
 import monitors
 import ui_theme as t
+from ui_logos import draw_logo
 from ui_shapes import put
 from ui_widgets import reset_canvas
 
@@ -65,6 +67,8 @@ MAX_ABOVE = 60               # windows looked at above the strip before giving u
 MAX_WINDOWS = 400            # windows looked at when searching for a taskbar that stays in front
 BAR_SLACK = 8                # px a taskbar's window may reach outside the taskbar's strip
 SHELL_CLASSES = ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd")
+SEPARATOR = 25               # logical px between two accounts, a thin line in the middle
+LOGO_GAP = 7                 # logical px between the logo and the ring
 STATUS_TOKENS = {"ok": "GREEN", "warn": "AMBER", "bad": "RED", "idle": "FAINT"}
 
 Area = tuple[int, int, int, int]      # left, top, right, bottom
@@ -84,6 +88,11 @@ class StripView:
     parts: tuple[Part, ...]
     note: str                          # shown instead of the parts, e.g. "sign in again"
     plan: str = ""                     # "Ultra", "Max", ... after the name
+    kind: str = "claude"               # whose logo leads it: "claude" or "gemini"
+    others: tuple[StripView, ...] = ()     # more accounts in use, drawn after this one (the Gemini one)
+
+    def entries(self) -> tuple[StripView, ...]:
+        return (self, *self.others)
 
 
 @dataclass(frozen=True)
@@ -432,23 +441,58 @@ class TaskbarStrip(tk.Toplevel):
             self._appear()
         return True
 
-    def _draw(self, view: StripView) -> None:
-        """One line: usage ring, the account's name and plan, then each limit. Large text when there is room."""
-        c, s, f, shapes, colors = self.canvas, self.ui.s, self.ui.fonts, self.ui.shapes, self.colors
-        h = self.h
+    def _sizes(self) -> dict[str, float]:
+        """Fonts and sizes for the strip's height: large text when there is room."""
+        s, f, h = self.ui.s, self.ui.fonts, self.h
         large = h >= LARGE_FROM * s
         name_font, text_font, ring_font = (f.title, f.name, f.strong) if large else (f.strong, f.small, f.tiny)
-        ring = h - (10 if large else 6) * s
-        pad, gap = 10 * s, (12 if large else 8) * s
-        text_x = pad + ring + gap
+        return {"large": large, "name_font": name_font, "text_font": text_font, "ring_font": ring_font,
+                "ring": h - (10 if large else 6) * s, "logo": 18 if large else 14,
+                "gap": (12 if large else 8) * s}
+
+    def _pieces(self, view: StripView) -> list[tuple[str, str]]:
+        """The text after the name: plan, then each limit (or the note), with their colours."""
+        colors = self.colors
         pieces = [(f"{view.plan}   ", colors.accent)] if view.plan else []
         pieces += [(view.note, colors.muted)] if view.note else []
         for part in ([] if view.note else view.parts):
             pieces += [(f"{part.label} ", colors.muted), (f"{part.value}   ", colors.of(part.status))]
-        trailing = text_font.measure("   ") if pieces and pieces[-1][0].endswith("   ") else 0
-        detail_w = sum(text_font.measure(text) for text, _color in pieces) - trailing
-        name_w = name_font.measure(view.name)
-        self.w = int(max(MIN_WIDTH * s, text_x + name_w + (gap + detail_w if pieces else 0) + pad))
+        if pieces and pieces[-1][0].endswith("   "):
+            text, color = pieces[-1]
+            pieces[-1] = (text.rstrip(), color)
+        return pieces
+
+    def _entry_width(self, view: StripView, z: dict) -> float:
+        s, text_font = self.ui.s, z["text_font"]
+        pieces = self._pieces(view)
+        detail_w = sum(text_font.measure(text) for text, _color in pieces)
+        return ((z["logo"] + LOGO_GAP) * s + z["ring"] + z["gap"] + z["name_font"].measure(view.name)
+                + (z["gap"] + detail_w if pieces else 0))
+
+    def _draw_entry(self, view: StripView, x: float, z: dict) -> None:
+        """One account: logo, usage ring (with the number when large), name, plan and limits."""
+        c, s, h, colors = self.canvas, self.ui.s, self.h, self.colors
+        x += draw_logo(c, self.ui, x, h / 2, view.kind, z["logo"]) + LOGO_GAP * s
+        ring = z["ring"]
+        color = colors.of(t.usage_status(view.pct))
+        put(c, x, (h - ring) / 2, self.ui.shapes.ring(ring, max(3, 4 * s), view.pct or 0, color, colors.track))
+        if z["large"]:               # a small ring has no room for a number, and the limits follow anyway
+            number = "—" if view.pct is None else f"{view.pct:.0f}"
+            c.create_text(x + ring / 2, h / 2, text=number, fill=colors.text, font=z["ring_font"])
+        x += ring + z["gap"]
+        c.create_text(x, h / 2, text=view.name, anchor="w", fill=colors.text, font=z["name_font"])
+        x += z["name_font"].measure(view.name) + z["gap"]
+        for text, fill in self._pieces(view):
+            c.create_text(x, h / 2, text=text, anchor="w", fill=fill, font=z["text_font"])
+            x += z["text_font"].measure(text)
+
+    def _draw(self, view: StripView) -> None:
+        """One line: each account in use one after the other, a thin line between them."""
+        c, s, colors, h = self.canvas, self.ui.s, self.colors, self.h
+        z = self._sizes()
+        pad, sep = 10 * s, SEPARATOR * s
+        widths = [self._entry_width(entry, z) for entry in view.entries()]
+        self.w = int(max(MIN_WIDTH * s, 2 * pad + sum(widths) + sep * (len(widths) - 1)))
         reset_canvas(c)
         self.configure(bg=colors.bg)
         c.configure(width=self.w, height=h, bg=colors.bg)
@@ -456,16 +500,13 @@ class TaskbarStrip(tk.Toplevel):
         c.bind("<B1-Motion>", self._on_drag)
         c.bind("<ButtonRelease-1>", self._on_release)
         c.bind("<ButtonRelease-3>", lambda e: self.on_menu(e.x_root, e.y_root))
-        color = colors.of(t.usage_status(view.pct))
-        put(c, pad, (h - ring) / 2, shapes.ring(ring, max(3, 4 * s), view.pct or 0, color, colors.track))
-        if large:                    # a small ring has no room for a number, and the limits follow anyway
-            number = "—" if view.pct is None else f"{view.pct:.0f}"
-            c.create_text(pad + ring / 2, h / 2, text=number, fill=colors.text, font=ring_font)
-        c.create_text(text_x, h / 2, text=view.name, anchor="w", fill=colors.text, font=name_font)
-        x = text_x + name_w + gap
-        for text, fill in pieces:
-            c.create_text(x, h / 2, text=text, anchor="w", fill=fill, font=text_font)
-            x += text_font.measure(text)
+        x = pad
+        for i, (entry, width) in enumerate(zip(view.entries(), widths)):
+            if i:
+                c.create_line(x + sep / 2, h * 0.25, x + sep / 2, h * 0.75, fill=colors.track, width=max(1, s))
+                x += sep
+            self._draw_entry(entry, x, z)
+            x += width
         if self.area is not None:
             px, py = place(self.area, self.w, h, self._gap(), s, self._edge())
             self.geometry(f"{self.w}x{h}+{px}+{py}")

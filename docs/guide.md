@@ -111,7 +111,9 @@ ones. Without Antigravity Manager nothing changes.
 - If the program in use is signed in with an account Antigravity Manager does not have, a note says
   so; add it with + and Gemini account to see its quota.
 
-Auto-switch, alerts, the tray, the taskbar and the account strip stay with your Claude accounts.
+The account strip shows the Gemini account in use next to the Claude one, each with its logo, and
+the tray icon's tooltip names it too. Auto-switch, alerts, the tray menu, the taskbar and the
+bubble stay with your Claude accounts.
 The app asks Antigravity Manager for fresh quotas (`am refresh`) at most every 5 minutes; in
 between it shows the quotas Antigravity Manager last saved.
 
@@ -126,7 +128,8 @@ between it shows the quotas Antigravity Manager last saved.
 - **Account strip**: stands in for the window while it is away. With this option (Settings >
   Windows, off by default), hiding the window to the tray or minimizing it puts a strip on the
   right-most monitor with the name and plan of the account in use and its limits, in the taskbar's
-  own colour. Windows shows tray icons on the main monitor only, so this keeps the numbers in sight
+  own colour. When Antigravity Manager is installed, the Gemini account in use follows the Claude
+  one, each led by its own logo. Windows shows tray icons on the main monitor only, so this keeps the numbers in sight
   on the other one. Click the strip to bring the window back (the strip then goes away), drag it
   sideways to move it, right-click for a menu (open, switch to best, refresh, settings, hide).
   - **Top**: in the top right corner of the screen, where the window itself opens. It lies on the

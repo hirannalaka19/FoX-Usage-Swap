@@ -607,6 +607,27 @@ def test_avatar_marks_render():
     assert mark.getpixel((20, 20))[3] == 255 and mark.getpixel((0, 0))[3] == 0
 
 
+def test_logos_come_from_the_asset_files():
+    import ui_logos
+    for kind in ("claude", "gemini"):
+        assert ui_logos.logo_source(kind) is not None, kind
+        img = ui_logos.render_logo(kind, 32)
+        assert img.size == (32, 32) and img.getpixel((16, 16))[3] > 0
+
+
+def test_a_missing_logo_file_falls_back_to_a_drawn_mark(monkeypatch, tmp_path):
+    import ui_logos
+    monkeypatch.setattr(ui_logos, "resource_path", lambda name: tmp_path / name)
+    ui_logos.logo_source.cache_clear()
+    try:
+        assert ui_logos.logo_source("claude") is None
+        for kind in ("claude", "gemini"):
+            img = ui_logos.render_logo(kind, 24)
+            assert img.size == (24, 24) and img.getpixel((12, 12))[3] == 255
+    finally:
+        ui_logos.logo_source.cache_clear()
+
+
 # ---------- best next ----------
 
 def test_best_next_is_the_other_usable_account_with_most_room():
@@ -649,3 +670,58 @@ def test_best_next_shows_in_the_summary_and_on_the_card(make_app, monkeypatch):
     app._ask_ag_switch(research)                          # what clicking BEST NEXT runs
     base_pump(app, lambda: calls)
     assert calls == ["id-research"] and x2 > x1 and y2 > y1
+
+
+# ---------- the strip and the tray tooltip ----------
+
+def test_gemini_strip_view_shows_the_account_antigravity_uses():
+    import app_surfaces
+    view = app_surfaces.gemini_strip_view(state_of(raw_account("design", five_left=0.25),
+                                                   raw_account("research")), NOW)
+    assert (view.kind, view.name, view.plan, view.note) == ("gemini", "Design", "Pro", "")
+    assert [(p.label, p.value, p.status) for p in view.parts][0] == ("5h", "75%", "warn")
+    assert view.pct == 75.0
+    assert app_surfaces.gemini_tooltip(view) == "\nGemini: Design · 5h 75% · 7d 18%"
+
+
+def test_gemini_strip_view_says_why_there_are_no_numbers():
+    import app_surfaces
+    assert app_surfaces.gemini_strip_view(None, NOW) is None
+    signed_out = CURRENT.replace("design@example.com", "-                 ").replace("research@exam", "-            ")
+    signed_out = signed_out.replace("ple.com", "       ")
+    assert app_surfaces.gemini_strip_view(state_of(raw_account("design"), current=signed_out), NOW) is None
+    unmanaged = app_surfaces.gemini_strip_view(state_of(raw_account("research")), NOW)
+    assert (unmanaged.name, unmanaged.note, unmanaged.pct) == ("design@example.com", "not in Antigravity Manager", None)
+    blocked = app_surfaces.gemini_strip_view(state_of(raw_account("design", disabled=True)), NOW)
+    assert (blocked.note, blocked.parts) == ("blocked", ())
+    assert app_surfaces.gemini_tooltip(None) == ""
+
+
+def test_strip_shows_claude_and_gemini_side_by_side_with_their_logos(make_app):
+    app = ag_app(make_app)
+    app._set_strip("top")
+    view = app.strip.view
+    assert (view.kind, view.name) == ("claude", "personal")          # Claude first, as before
+    assert [(o.kind, o.name) for o in view.others] == [("gemini", "Design")]
+    c = app.strip.canvas
+    texts = [c.itemcget(i, "text").strip() for i in c.find_all() if c.type(i) == "text"]
+    assert texts.index("Design") > texts.index("personal")
+    assert any(c.type(i) == "line" for i in c.find_all())           # a thin line between the two
+    images = [i for i in c.find_all() if c.type(i) == "image"]
+    assert len(images) >= 4                                          # a logo and a ring for each account
+    assert not app.errors
+
+
+def test_strip_is_claude_only_without_antigravity_manager(make_app):
+    app = make_app()
+    app._set_strip("top")
+    assert app.strip.view.others == () and app.strip.view.kind == "claude"
+
+
+def test_tray_tooltip_names_the_gemini_account_too(make_app):
+    from test_app_surfaces import FakeTray
+    app = ag_app(make_app)
+    app.tray, app.has_tray = FakeTray(), True
+    app._update_tray()
+    tooltip = app.tray.states[-1].tooltip
+    assert tooltip.startswith("personal") and "\nGemini: Design" in tooltip
