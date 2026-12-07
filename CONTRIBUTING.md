@@ -2,7 +2,7 @@
 
 Thanks for wanting to help. Bug reports, ideas and pull requests are all welcome.
 
-- **Found a bug or have an idea?** [Open an issue](https://github.com/hirannalaka19/Tool-CSSWAP/issues/new/choose).
+- **Found a bug or have an idea?** [Open an issue](https://github.com/hirannalaka19/FoX-Usage-Swap/issues/new/choose).
 - **Found a security problem?** Please report it privately, see [SECURITY.md](SECURITY.md).
 - **Want to change code?** Read on.
 
@@ -11,8 +11,8 @@ Thanks for wanting to help. Bug reports, ideas and pull requests are all welcome
 You need Windows 10 or 11 and Python 3.13 (the version the tests run on).
 
 ```powershell
-git clone https://github.com/hirannalaka19/Tool-CSSWAP.git
-cd Tool-CSSWAP
+git clone https://github.com/hirannalaka19/FoX-Usage-Swap.git
+cd FoX-Usage-Swap
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```

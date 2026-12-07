@@ -33,6 +33,7 @@ CHART = ""
 GAUGE = ""
 PIE = ""
 CLOCK = ""
+CLOSE = ""
 
 PILL_ICONS = {"ACTIVE": CHECK, "MAIN": STAR, "BEST NEXT": ARROW_UP, "PAUSED": PAUSE}
 

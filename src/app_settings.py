@@ -68,6 +68,9 @@ class AppSettings:
     strip_gap: int | None = None       # its distance from the screen's right edge, in pixels
     app_updates: bool = True           # look for new versions of this app on GitHub
     provider: str = "all"              # list Claude accounts, Gemini (Antigravity) accounts or both
+    ag_auto_switch: bool = False       # Gemini: move Antigravity to another account when it fills up
+    ag_auto_switch_pct: int = 95       # ...when the 5-hour limit reaches this
+    fold_list: bool = True             # with Gemini too: just the In use now card until the window is clicked
     ag_target: str = "all"             # Antigravity program a Gemini switch signs in again
     expanded: tuple[str, ...] = field(default_factory=tuple)   # account emails with details open
     order: tuple[str, ...] = field(default_factory=tuple)      # account emails, top first
@@ -182,6 +185,9 @@ def from_dict(raw: object) -> AppSettings:
         app_updates=raw.get("app_updates") is not False,
         provider=_choice("gemini" if raw.get("provider") == "antigravity" else raw.get("provider"),
                          PROVIDERS, "all"),                                  # "antigravity": before 1.3
+        ag_auto_switch=raw.get("ag_auto_switch") is True,
+        ag_auto_switch_pct=_choice(raw.get("ag_auto_switch_pct"), AUTO_SWITCH_LEVELS, 95),
+        fold_list=raw.get("fold_list") is not False,
         ag_target=_choice(raw.get("ag_target"), AG_TARGETS, "all"),
         expanded=_email_list(raw.get("expanded")),
         order=_email_list(raw.get("order"), keep_order=True),

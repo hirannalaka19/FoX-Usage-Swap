@@ -6,6 +6,8 @@ All notable changes to FoX Usage Swap. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-08
+
 ### Added
 - Gemini accounts (the Google accounts Antigravity uses), with no Antigravity Manager required.
   FoX keeps its own copy of each account, seeded from any the manager left behind and from whichever
@@ -16,15 +18,35 @@ All notable changes to FoX Usage Swap. The format follows
 - An All / VSCode / Antigravity filter above the search box. The Claude and Gemini accounts in use
   lead the list.
 - Account pictures show the Claude or the Gemini logo; Gemini plans have their own badges.
-- The summary becomes an "In use now" card when Gemini accounts are present: the Claude and the
-  Gemini account in use side by side, with 5-hour and weekly rings and a Next button for each.
-- The account strip shows the Gemini account in use next to the Claude one, each with its logo; at
-  the top of the screen it is a slim row per account with bars for the limits. The tray tooltip
+- The summary becomes an "In use now" card when Gemini accounts are present: VSCode (Claude) and
+  Antigravity (Gemini) side by side, each headed by the program's logo and name with the account in
+  use below it (by email), 5-hour and weekly rings (plus a violet ring for a model limit such as
+  Fable on Ultra) and a Next button with the email of the best
+  account next. The program logos are read from the programs installed on the PC, never shipped
+  with FoX. The card grows with the window when you make it wider.
+- List on click (Settings, Look; on by default): with the "In use now" card shown, the window is a
+  desktop gadget, just the card with rounded corners and no title bar (drag to move, right-click for
+  a menu). A click opens the full window; clicking another program turns it back into the gadget.
+- The account strip shows the Gemini account in use next to the Claude one; at the top of the
+  screen it is a slim row per account, headed VSCode or Antigravity with the program's logo and the
+  plan, the email below, and bars for the limits. The tray tooltip
   names the Gemini account too.
+- Gemini auto-switch (off by default): when the account Antigravity uses reaches the chosen level
+  of its 5-hour limit, or its weekly limit is used up, Antigravity moves to the best Gemini account
+  with room. Turn it on in Settings (Auto-switch) or from the "In use now" card.
 - + asks whether to add a Claude or a Gemini account.
 - Settings: Accounts to list, and which Antigravity program a Gemini switch signs in.
 
+### Fixed
+- A rare crash ("called Tcl_Close on channel with refCount > 0") while the app was open: Python
+  could free Tk fonts and images from a background thread. Cleanup now runs on the window's thread.
+- A crash when quitting ("alloc: invalid block"): the app now ends right after saving, without
+  tearing Tcl down while background threads are still running.
+
 ### Changed
+- FoX no longer checks for or installs cswap updates: no PyPI request, no Update buttons, no
+  upgrade console. Settings > Updates shows the installed cswap version, and if it is older than
+  FoX needs a notice tells you the command to run (`uv tool upgrade claude-swap`).
 - Gemini accounts no longer require Antigravity Manager. Accounts you had in the manager are picked
   up automatically; new ones are added by signing into Antigravity. Switching rewrites `~/.gemini`,
   so you may need to reopen Antigravity for it to take effect.
@@ -80,7 +102,8 @@ All notable changes to FoX Usage Swap. The format follows
 - First version: every account's 5-hour, 7-day and model limits, switching, auto-switch, tray icon,
   re-login and removing accounts.
 
-[Unreleased]: https://github.com/hirannalaka19/Tool-CSSWAP/compare/v1.2.0...HEAD
-[1.2.0]: https://github.com/hirannalaka19/Tool-CSSWAP/compare/v1.1.0...v1.2.0
-[1.1.0]: https://github.com/hirannalaka19/Tool-CSSWAP/releases/tag/v1.1.0
-[1.0.0]: https://github.com/hirannalaka19/Tool-CSSWAP/commit/33d937f
+[Unreleased]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/hirannalaka19/FoX-Usage-Swap/releases/tag/v1.1.0
+[1.0.0]: https://github.com/hirannalaka19/FoX-Usage-Swap/commit/33d937f

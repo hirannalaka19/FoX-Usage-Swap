@@ -60,7 +60,7 @@ def fake_switch(monkeypatch):
 
 def settle(app):
     """Wait for the update check the app starts by itself."""
-    pump(app, lambda: not app.app_checking and not app.version_checking)
+    pump(app, lambda: not app.app_checking)
 
 
 def capture_notifications(app, monkeypatch, quiet=False):
@@ -260,7 +260,8 @@ def test_strip_names_the_plan_of_the_account_in_use(make_app):
     assert (app.strip.view.name, app.strip.view.plan) == ("personal", "Ultra")
     canvas = app.strip.canvas
     texts = [canvas.itemcget(i, "text").strip() for i in canvas.find_all() if canvas.type(i) == "text"]
-    assert texts.index("Ultra") == texts.index("personal") + 1      # right after the name
+    assert texts.index("ULTRA") == texts.index("VSCode") + 1        # right after the program
+    assert texts.index("personal@example.com") == texts.index("ULTRA") + 1          # the email below
     app.data["snap"] = base.snapshot(acct(2, "personal", five=40), acct(3, "work", active=True, five=5))
     app.refresh()
     pump(app, lambda: app.strip.view.name == "work")
@@ -425,8 +426,8 @@ def test_usage_alerts_wait_for_quiet_hours_to_end(make_app, monkeypatch):
 def test_a_result_during_quiet_hours_waits_in_the_window(make_app, monkeypatch):
     app = make_app()
     monkeypatch.setattr(app, "_quiet_now", lambda: True)
-    app._report("cswap update finished", True)                     # window hidden, pop-ups silenced
-    assert "cswap update finished" in toast_text(app)
+    app._report("Switched to work", True)                         # window hidden, pop-ups silenced
+    assert "Switched to work" in toast_text(app)
 
 
 def test_alert_buttons_offer_a_switch_only_without_auto_switch(make_app):
@@ -700,15 +701,17 @@ def test_settings_show_the_app_version_and_the_update(make_app):
     app.settings_dialog.destroy()
 
 
-def test_tray_check_for_updates_checks_cswap_and_the_app(make_app):
+def test_tray_check_for_updates_checks_only_the_app(make_app):
     checks = []
     app = make_app(app_release=lambda: checks.append("app") or SAME,
-                   versions=lambda force: checks.append(("cswap", force)) or ("1.4.0", "1.4.0"))
+                   versions=lambda: checks.append("cswap") or "1.4.0")
     app.show_window()
     settle(app)
+    pump(app, lambda: "cswap" in checks)
     checks.clear()
     app._handle_tray(("check_updates",))
-    pump(app, lambda: "app" in checks and ("cswap", True) in checks)
+    pump(app, lambda: "app" in checks)
+    assert "cswap" not in checks                                   # FoX never checks for cswap updates
 
 
 # ---------- plan badges ----------

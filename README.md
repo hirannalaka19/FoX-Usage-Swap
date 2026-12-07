@@ -4,17 +4,17 @@
 
 <br>
 
-[![Latest release](https://img.shields.io/github/v/release/hirannalaka19/Tool-CSSWAP?style=flat-square&color=f58a3c&labelColor=1a1d21&label=release)](https://github.com/hirannalaka19/Tool-CSSWAP/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/hirannalaka19/Tool-CSSWAP/total?style=flat-square&color=f58a3c&labelColor=1a1d21)](https://github.com/hirannalaka19/Tool-CSSWAP/releases)
-[![Tests](https://img.shields.io/github/actions/workflow/status/hirannalaka19/Tool-CSSWAP/tests.yml?branch=main&style=flat-square&labelColor=1a1d21&label=tests)](https://github.com/hirannalaka19/Tool-CSSWAP/actions/workflows/tests.yml)
+[![Latest release](https://img.shields.io/github/v/release/hirannalaka19/FoX-Usage-Swap?style=flat-square&color=f58a3c&labelColor=1a1d21&label=release)](https://github.com/hirannalaka19/FoX-Usage-Swap/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/hirannalaka19/FoX-Usage-Swap/total?style=flat-square&color=f58a3c&labelColor=1a1d21)](https://github.com/hirannalaka19/FoX-Usage-Swap/releases)
+[![Tests](https://img.shields.io/github/actions/workflow/status/hirannalaka19/FoX-Usage-Swap/tests.yml?branch=main&style=flat-square&labelColor=1a1d21&label=tests)](https://github.com/hirannalaka19/FoX-Usage-Swap/actions/workflows/tests.yml)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-2f6feb?style=flat-square&labelColor=1a1d21)](#requirements)
 [![Python](https://img.shields.io/badge/python-3.13-3776ab?style=flat-square&labelColor=1a1d21&logo=python&logoColor=white)](CONTRIBUTING.md#setting-up)
-[![License: MIT](https://img.shields.io/github/license/hirannalaka19/Tool-CSSWAP?style=flat-square&color=3fb950&labelColor=1a1d21)](LICENSE)
+[![License: MIT](https://img.shields.io/github/license/hirannalaka19/FoX-Usage-Swap?style=flat-square&color=3fb950&labelColor=1a1d21)](LICENSE)
 
 **A Windows app that shows the usage limits of all your Claude Code accounts and switches between
 them, in one click or automatically when one fills up.**
 
-[**Download**](https://github.com/hirannalaka19/Tool-CSSWAP/releases/latest) ·
+[**Download**](https://github.com/hirannalaka19/FoX-Usage-Swap/releases/latest) ·
 [Features](#features) ·
 [User guide](docs/guide.md) ·
 [Changelog](CHANGELOG.md) ·
@@ -55,7 +55,8 @@ to it for you. It is a friendly front end for [cswap](https://pypi.org/project/c
     <td valign="top">
       <h4>🔁 Auto-switch</h4>
       When the account in use fills up, the app moves to one with room, also from the tray. Keep a
-      main account first or save it for last, and watch a model limit such as Fable.
+      main account first or save it for last, and watch a model limit such as Fable. Gemini
+      accounts in Antigravity can switch automatically too.
     </td>
     <td valign="top">
       <h4>🖥️ Made for two monitors</h4>
@@ -97,12 +98,27 @@ to it for you. It is a friendly front end for [cswap](https://pypi.org/project/c
       (Claude), Antigravity (Gemini) or both.
     </td>
   </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <h4>🪟 A desktop gadget</h4>
+      An "In use now" card shows the account in use in VSCode and in Antigravity side by side, by
+      email, with rings for the 5-hour, weekly and Fable limits, the auto-switch state and a Next
+      button with the best account to move to. Folded, the window is just that card, with rounded
+      corners and no title bar; click it for the full window with every account.
+    </td>
+  </tr>
 </table>
 
 <p align="center">
   <img src="docs/img/taskbar-strip.png" alt="The account strip: the Claude and Gemini accounts in use, with their plans and limits" height="44">
   <br>
   <sub>The account strip, shown while the window is in the tray</sub>
+</p>
+
+<p align="center">
+  <img src="docs/img/in-use.png" alt="The In use now gadget: the VSCode and Antigravity accounts in use, with their limits" width="520">
+  <br>
+  <sub>The gadget: the accounts in use in VSCode and Antigravity</sub>
 </p>
 
 ## Requirements
@@ -116,7 +132,7 @@ to it for you. It is a friendly front end for [cswap](https://pypi.org/project/c
 
 ## Installation
 
-1. Download **`FoXUsageSwap.exe`** from the [latest release](https://github.com/hirannalaka19/Tool-CSSWAP/releases/latest).
+1. Download **`FoXUsageSwap.exe`** from the [latest release](https://github.com/hirannalaka19/FoX-Usage-Swap/releases/latest).
 2. Run it and choose **Yes** to install. It goes to `%LOCALAPPDATA%\Programs\FoX Usage Swap` with
    Desktop and Start Menu shortcuts and an entry in Installed apps. No admin rights needed.
 
@@ -128,8 +144,8 @@ to it for you. It is a friendly front end for [cswap](https://pypi.org/project/c
 <summary><b>Build from source</b></summary>
 
 ```powershell
-git clone https://github.com/hirannalaka19/Tool-CSSWAP.git
-cd Tool-CSSWAP
+git clone https://github.com/hirannalaka19/FoX-Usage-Swap.git
+cd FoX-Usage-Swap
 python -m pip install -r requirements-dev.txt
 python scripts/build_exe.py --install
 ```
@@ -153,8 +169,8 @@ The [user guide](docs/guide.md) covers every screen, setting and key.
 ## Privacy
 
 Your logins stay with cswap; the app only reads the profile part of its files, never tokens. The
-only request the app sends is to `api.github.com` for the public release list (and at most once a
-day to PyPI for the cswap version). No account names, emails or usage leave your PC.
+only request the app sends is to `api.github.com` for the public release list. It never checks for
+or installs cswap updates. No account names, emails or usage leave your PC.
 Gemini logins stay on your PC: the app keeps each Gemini account's login token in its own data
 folder only so it can refresh quota and switch, reads fresh quota straight from Google's Cloud
 Code API (the same endpoints Antigravity uses) at most every 5 minutes, and never sends tokens

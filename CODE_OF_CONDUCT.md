@@ -10,7 +10,7 @@ other project space.
 ## Reporting
 
 If someone's behaviour here bothers you, report it privately to the maintainer through
-[a private security advisory](https://github.com/hirannalaka19/Tool-CSSWAP/security/advisories/new)
+[a private security advisory](https://github.com/hirannalaka19/FoX-Usage-Swap/security/advisories/new)
 (it reaches only the maintainer), or use GitHub's "Report content" on the comment itself. Reports
 are kept confidential. The maintainer may remove comments, close threads or block accounts that
 break this code.

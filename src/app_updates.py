@@ -1,9 +1,8 @@
-"""Keeping cswap and the app itself up to date (mixed into the app class).
+"""The cswap version and updates of the app itself (mixed into the app class).
 
-cswap: reads the installed version and the newest release, shows a notice when
-an update is out (or when cswap is too old), and runs the update in a console
-window. While that console is open the app makes no cswap calls of its own,
-because Windows will not replace cswap.exe while it is running.
+cswap: the app reads the installed version (`cswap --version`, nothing from the
+network) once when it starts, only to warn when cswap is older than this app
+needs. It never looks for or installs cswap updates.
 
 The app: looks at its GitHub releases once a day. When a newer one is out it
 shows a notice; the packaged .exe downloads it, checks it, closes and reopens
@@ -20,12 +19,10 @@ from pathlib import Path
 import cswap_version as cv
 import toasts
 import ui_theme as t
-from cswap_data import CswapError
 from error_log import log_exception
 from self_update import Release, UpdateError, is_update
 from version import APP_VERSION
 
-VERSION_RECHECK_S = 6 * 3600
 APP_RECHECK_S = 24 * 3600
 MB = 1024 * 1024
 
@@ -42,126 +39,45 @@ class UpdatesMixin:
 
     def _start_updates(self) -> None:
         self.cswap_version: str | None = None
-        self.cswap_latest: str | None = None
-        self.version_checking = False
-        self.version_checked_at: float | None = None
-        self.upgrade_proc = None
         self.app_release: Release | None = None
         self.app_checking = False
         self.app_checked_at: float | None = None
         self.app_busy = ""                     # "Downloading 40%…" while an app update runs
         self.app_asked: str | None = None      # version the "update now?" question was shown for
-        self._check_versions()
+        self._read_cswap_version()
         if self.settings.app_updates:
             self._check_app()
 
-    # ----- cswap: state -----
+    # ----- cswap: the installed version -----
     def cswap_too_old(self) -> bool:
         return cv.older_than(self.cswap_version, cv.MIN_VERSION)
 
-    def update_available(self) -> bool:
-        return cv.is_newer(self.cswap_latest, self.cswap_version)
-
-    def _upgrading(self) -> bool:
-        return self.upgrade_proc is not None and self.upgrade_proc.poll() is None
-
-    # ----- cswap: checking -----
-    def _check_versions(self, force: bool = False) -> None:
-        """Read the installed and newest versions in the background. `force` asks PyPI now."""
-        check = self.services.versions
-        if check is None or self.version_checking:
+    def _read_cswap_version(self) -> None:
+        """`cswap --version` in the background (local only; no update check)."""
+        read = self.services.versions
+        if read is None:
             return
-        self.version_checking = True
-        self._refresh_settings_dialog()
 
         def work() -> None:
             try:
-                installed, latest = check(force)
-            except Exception as exc:  # a failed check must not take the app down
-                log_exception("version check", exc)
-                installed, latest = None, None
-            self.results.put(("versions", (installed, latest, force)))
+                installed = read()
+            except Exception as exc:  # a failed read must not take the app down
+                log_exception("cswap version", exc)
+                installed = None
+            self.results.put(("versions", installed))
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _on_versions(self, payload: tuple) -> None:
-        installed, latest, force = payload
-        self.version_checking = False
-        self.version_checked_at = time.monotonic()
+    def _on_versions(self, installed: str | None) -> None:
         if installed:
             self.cswap_version = installed
-        if latest:
-            self.cswap_latest = latest
         self._redraw_notices()
         self._refresh_settings_dialog()
-        if force:
-            message, ok = self._version_message(installed, latest)
-            self._report(message, ok)
 
-    def _version_message(self, installed: str | None, latest: str | None) -> tuple[str, bool]:
-        if not installed:
-            return "Could not run cswap to read its version", False
-        if self.update_available():
-            return f"cswap {self.cswap_latest} is available (you have {installed})", True
-        if not latest:
-            return f"cswap {installed} is installed · could not reach PyPI to compare", False
-        return f"cswap {installed} is the newest version", True
-
-    def _maybe_recheck_versions(self) -> None:
-        now = time.monotonic()
-        stale = self.version_checked_at is None or now - self.version_checked_at > VERSION_RECHECK_S
-        if stale and not self.version_checking and not self._upgrading():
-            self._check_versions()
-        app_stale = self.app_checked_at is None or now - self.app_checked_at > APP_RECHECK_S
-        if self.settings.app_updates and app_stale and not self.app_busy:
+    def _maybe_recheck_app(self) -> None:
+        stale = self.app_checked_at is None or time.monotonic() - self.app_checked_at > APP_RECHECK_S
+        if self.settings.app_updates and stale and not self.app_busy:
             self._check_app()
-
-    def _check_all_updates(self) -> None:
-        """Tray menu "Check for updates": cswap and the app."""
-        self._check_versions(force=True)
-        self._check_app(force=True)
-
-    # ----- cswap: updating -----
-    def _ask_update_cswap(self) -> None:
-        if self._upgrading():
-            self.toast.show("cswap is already being updated", "info")
-            return
-        if self.services.start_upgrade is None:
-            self.toast.show("Updating cswap is not available here", "error")
-            return
-        if self.switching or self._login_running():
-            self.toast.show("Wait for the current switch or sign-in to finish", "info")
-            return
-        target = f" to {self.cswap_latest}" if self.update_available() else ""
-        body = (f"A console window updates cswap{target} with uv (uv tool upgrade claude-swap). The app pauses "
-                "its own cswap checks until the window closes. Close any terminal that is running cswap first, "
-                "such as cswap tui or cswap auto, or Windows may block the update.")
-        self._dialog(title=f"Update cswap{target}?", body=body, confirm="Update",
-                     on_confirm=lambda _v: self._start_upgrade())
-
-    def _start_upgrade(self) -> None:
-        try:
-            self.upgrade_proc = self.services.start_upgrade()
-        except CswapError as exc:
-            self.toast.show(str(exc), "error")
-            return
-        self.status = "Updating cswap…"
-        self.chrome_keys.pop("header", None)
-        self._draw_header()
-        self._refresh_settings_dialog()
-        self.toast.show("Updating cswap in the console window…", "info")
-
-    def _poll_upgrade(self) -> None:
-        """Called from the main poll loop: when the update console closes, re-read and refresh."""
-        proc = self.upgrade_proc
-        if proc is None or proc.poll() is None:
-            return
-        self.upgrade_proc = None
-        code = proc.returncode
-        self._report("cswap update finished" if code == 0 else "cswap update did not finish", code == 0)
-        self.version_checking = False
-        self._check_versions()
-        self.refresh()
 
     def _refresh_settings_dialog(self) -> None:
         dialog = getattr(self, "settings_dialog", None)
@@ -252,8 +168,8 @@ class UpdatesMixin:
                          body=("This copy runs from its source files, so it cannot replace itself. Open the "
                                "release page to download the new version, or update the files with git pull."),
                          confirm="Open the release page", on_confirm=lambda _v: open_page(release.page))
-        elif self.switching or self._login_running() or self._upgrading():
-            self.toast.show("Wait for the current switch, sign-in or cswap update to finish", "info")
+        elif self.switching or self._login_running():
+            self.toast.show("Wait for the current switch or sign-in to finish", "info")
         else:
             size = f"{release.size / MB:.0f} MB"
             self._dialog(title=f"{t.APP_NAME} {release.version} is available",

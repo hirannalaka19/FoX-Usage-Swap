@@ -28,7 +28,7 @@ NAME = "FoXUsageSwap"
 TITLE = "FoX Usage Swap"
 # Bundled next to each other at the root of the .exe, where resources.resource_path() looks.
 DATA_FILES = (ASSETS / "logo.png", ASSETS / "logo.ico", ASSETS / "claude.png", ASSETS / "gemini.png",
-              SRC / "account_login.ps1", SRC / "cswap_upgrade.ps1", SRC / "app_update.ps1")
+              SRC / "account_login.ps1", SRC / "app_update.ps1")
 DATA_FOLDERS = (ASSETS / "fonts",)
 HIDDEN_IMPORTS = ("pystray._win32", "PIL._tkinter_finder")
 

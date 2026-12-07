@@ -149,7 +149,7 @@ def demo_services(folder: Path, theme: str = "dark", view: str = "focus", **over
     write_demo_history(folder / "history.jsonl")
     return Services(load=demo_snapshot, settings_path=folder / "settings.json",
                     history_path=folder / "history.jsonl", tray=False, system_features=False,
-                    versions=lambda _force: ("1.4.0", "1.4.0"), load_antigravity=demo_antigravity)
+                    versions=lambda: "1.4.0", load_antigravity=demo_antigravity)
 
 
 def main(argv: list[str]) -> None:

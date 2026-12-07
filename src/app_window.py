@@ -11,6 +11,7 @@ taskbar (app_surfaces) and updates (app_updates).
 
 from __future__ import annotations
 
+import gc
 import queue
 import subprocess
 import threading
@@ -29,13 +30,14 @@ import ui_theme as t
 import antigravity_data
 from app_actions import ActionsMixin
 from app_antigravity import AntigravityMixin
+from app_fold import FoldListMixin
 from app_list import TOOLBAR_H, ListMixin
 from app_surfaces import SurfacesMixin
 from app_system import SystemMixin
 from app_updates import UpdatesMixin
 from cswap_data import Account, CswapError, Snapshot, describe_problem, load_snapshot, recommend
 from cswap_profile import enrich
-from cswap_version import MIN_VERSION
+from cswap_version import MIN_VERSION, UPGRADE_HINT
 from history import GRAPH_DAYS, History
 from resources import resource_path
 from self_update import Release
@@ -51,6 +53,7 @@ from window_manager import Geometry, WindowManager
 REFRESH_VISIBLE_MS = 60_000
 REFRESH_HIDDEN_MS = 300_000      # in the tray: check five times less often
 TICK_MS = 30_000
+GC_MS = 10_000                   # cycle collection on the Tk thread, when automatic collection is off
 POLL_MS = 150
 CARD_WIDTH = 372
 MARGIN = 14
@@ -81,8 +84,7 @@ class Services:
     system_features: bool = True          # hotkeys, registry, taskbar, Windows notifications
     single_instance: SingleInstance | None = None
     start_hidden: bool = False
-    versions: Callable[[bool], tuple[str | None, str | None]] | None = None   # None: no cswap version checks
-    start_upgrade: Callable[[], subprocess.Popen] | None = None               # None: no in-app cswap update
+    versions: Callable[[], str | None] | None = None   # `cswap --version`; None: not read
     app_release: Callable[[], Release | None] | None = None                   # None: no app update checks
     app_download: Callable[[Release, Callable[[int, int], None]], Path] | None = None
     app_swap: Callable[[Path], object] | None = None                          # None: cannot replace itself
@@ -101,7 +103,8 @@ def default_load() -> Snapshot:
     return enrich(load_snapshot())
 
 
-class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, UpdatesMixin, AntigravityMixin):
+class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, UpdatesMixin, AntigravityMixin,
+                      FoldListMixin):
     def __init__(self, root: tk.Tk, services: Services | None = None) -> None:
         self.root = root
         self.services = services or Services(load=default_load, load_antigravity=antigravity_data.Loader())
@@ -141,6 +144,8 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         self.wm = WindowManager(root, self.s, self._on_normal_geometry)
         self.wm.place_initial(self.win_w, self.settings.height or int(DEFAULT_HEIGHT * self.s),
                               self.settings.x, self.settings.y)
+        self._bind_fold()
+        root.bind("<Configure>", self._on_window_resize, add="+")
         root.protocol("WM_DELETE_WINDOW", self._on_close)
         root.attributes("-topmost", self.pinned)
         self._start_system()
@@ -149,6 +154,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         self.refresh()
         root.after(POLL_MS, self._poll)
         root.after(TICK_MS, self._tick)
+        root.after(GC_MS, self._collect_garbage)
 
     # ----- look (theme + size) -----
     def _apply_look(self) -> None:
@@ -163,6 +169,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         self.win_w = self.card_w + 2 * self.margin
         self.logo = self._load_logo()
         self.chrome_keys: dict[str, tuple] = {}
+        self.card_uis: dict[float, t.Ui] = {}      # the "In use now" card's look per size (app_antigravity)
 
     def _load_logo(self) -> ImageTk.PhotoImage | None:
         path = resource_path("logo.png")
@@ -178,6 +185,8 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         self.toast.destroy()
         self.tooltips.hide()
         self.rows, self.layout_key, self.sized_for = {}, None, None
+        self._cancel_fold()
+        self.list_folded = False
         self._apply_look()
         self._build()
         self.wm.scale = self.s
@@ -226,6 +235,17 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         self._draw_summary()
         self._draw_notices()
         self._draw_toolbar()
+
+    def _on_window_resize(self, event: tk.Event) -> None:
+        """The window got wider or narrower: the header and summary follow, even with the list folded
+        away. (Bound on the root: reset_canvas would drop a binding on the summary canvas itself.)"""
+        if event.widget is not self.root or event.width == getattr(self, "window_width", None):
+            return
+        self.window_width = event.width
+        self._draw_header()
+        self._draw_summary()
+        if self.snapshot is not None:
+            self._fit_height()
 
     def _changed(self, name: str, key: tuple) -> bool:
         """True (and remembers the key) when a chrome area needs redrawing."""
@@ -321,11 +341,8 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
             notices.append(Notice("warn", f"{len(attention)} logins need attention soon.",
                                   "Re-login all", self._ask_relogin_all))
         if self.cswap_too_old():
-            notices.append(Notice("warn", f"cswap {self.cswap_version} is too old for this app "
-                                          f"(needs {MIN_VERSION}+).", "Update", self._ask_update_cswap))
-        elif self.update_available():
-            notices.append(Notice("info", f"cswap {self.cswap_latest} is available (you have {self.cswap_version}).",
-                                  "Update", self._ask_update_cswap))
+            notices.append(Notice("warn", f"cswap {self.cswap_version} is too old for this app (needs {MIN_VERSION}+). "
+                                          f"Update it with: {UPGRADE_HINT}"))
         if self.app_update_available():
             notices.append(Notice("info", self.app_busy or f"{t.APP_NAME} {self.app_release.version} is available.",
                                   None if self.app_busy else "Update", self._ask_update_app))
@@ -343,7 +360,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
             return
         row_h = NOTICE_ROW_H * s
         c.configure(height=int(row_h * len(notices)))
-        c.pack(fill="x", before=self.toolbar)
+        c.pack(fill="x", after=self.summary)
         w = self._view_width() - 2 * self.margin
         for i, notice in enumerate(notices):
             y = row_h * i
@@ -371,7 +388,9 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
 
     # ----- window size memory -----
     def _on_normal_geometry(self, geo: Geometry) -> None:
-        self.settings = self.settings.with_changes(x=geo.x, y=geo.y, height=geo.height)
+        # Folded to the card, the window is short: keep the height it had with the list.
+        height = self.settings.height if self.list_folded else geo.height
+        self.settings = self.settings.with_changes(x=geo.x, y=geo.y, height=height)
         self._save_settings()
 
     # ----- data refresh -----
@@ -391,10 +410,6 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
     def refresh(self) -> None:
         if self.loading:
             self.refresh_pending = True
-            return
-        if self._upgrading():           # Windows cannot replace cswap.exe while the app runs it
-            self.status = "Updating cswap…"
-            self._draw_header()
             return
         if self.refresh_job is not None:
             self.root.after_cancel(self.refresh_job)
@@ -427,7 +442,6 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
             if not self.closing:
                 self._poll_login()
                 self._poll_system()
-                self._poll_upgrade()
         finally:                      # one failing step must not stop the loop for good
             if not self.closing:
                 self.root.after(POLL_MS, self._poll)
@@ -494,8 +508,16 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
                 self._render()
             else:
                 self._update_surfaces()
-        self._maybe_recheck_versions()
+        self._maybe_recheck_app()
         self.root.after(TICK_MS, self._tick)
+
+    def _collect_garbage(self) -> None:
+        """Free reference cycles here, on the Tk thread (see FoXUsageSwap.pyw: automatic collection is off)."""
+        if self.closing:
+            return
+        if not gc.isenabled():
+            gc.collect()
+        self.root.after(GC_MS, self._collect_garbage)
 
     # ----- rendering -----
     def _history_for(self, acct: Account, now: datetime) -> tuple:
@@ -549,6 +571,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
                 widget = self.rows[acct.number] = maker(self.inner, self.ui, actions)
             widget.show(self._card_view(acct, now, best), now)
         self._render_ag(now)
+        self._sync_fold()
         self._layout(kind)
         self._update_surfaces()
 

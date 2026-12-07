@@ -38,10 +38,29 @@ Each account card shows:
   own per-account settings.
 
 The strip at the top shows the account in use, the best one to switch to next and the auto-switch
-state. With Gemini accounts too, it is an "In use now" card instead: the Claude account in use on
-the left and the Gemini one on the right, each with its plan, a ring for the 5-hour and the weekly
-limit (with the time to reset) and a Next button that switches to the best account next. Click
-"VSCode · auto …" under the Claude account to turn auto-switch on or off. Search, sort (your own order by dragging, most room left, or name) and the compact list are
+state. With Gemini accounts too, it is an "In use now" card instead: VSCode (the Claude account in
+use) on the left and Antigravity (the Gemini one) on the right, each headed by the program's logo
+and name with the email of the account in use small below it, then its plan, a ring for the 5-hour
+and the weekly limit (with the time to reset), a violet third ring for a model limit the account
+reports (for example Fable on an Ultra plan) and a Next button, with the email of the best account
+next, that switches to it. A long email is set smaller, and only if it still does not fit is the
+middle of the name left out (the domain always shows). Click
+"auto at …" or "auto off" next to a plan to turn that side's auto-switch on or off. The VSCode and Antigravity logos
+are read from the programs installed on your PC; a plain stand-in is drawn when one is missing.
+
+While the "In use now" card is shown, the window opens as a desktop gadget: just the card, with
+rounded corners and no title bar. Drag it to move it; right-click it to open the full window, hide
+it to the tray or quit. Click it and the full window opens: the title bar, the FoX Usage Swap
+header, the filter, the search box and the account list. Click outside FoX (in another program)
+and it turns back into the gadget. The card's own buttons (Next, auto-switch) work in the gadget
+without opening it. Ctrl+F opens the full window too. Make the full window wider and the card
+grows with it (up to two and a half times, as far as the screen height allows); the list then
+stays in one column. Turn "List on click" off in Settings (Look) to keep the full window all the
+time.
+
+![The gadget](img/in-use.png)
+
+Search, sort (your own order by dragging, most room left, or name) and the compact list are
 in the toolbar. The "..." menu on a card has the less common actions: open a terminal as that
 account, make it the main account, move it to the top, rename, edit its note, re-login, copy the
 switch command or the email, remove. Pausing an account for auto-switch, its own switch level, its
@@ -84,6 +103,14 @@ below that level and has no limit used up, and tells you.
 The rule waits 3 minutes after any switch, so fresh usage can arrive before it judges again. Paused
 accounts and accounts with an expired login are never chosen.
 
+Gemini accounts have their own auto-switch, off until you turn it on ("Switch Gemini accounts
+automatically" in the same tab, or click "auto off" under the Antigravity account on the "In use
+now" card). When the account Antigravity uses reaches the chosen level of its 5-hour limit (85, 90,
+95 or 98%), or its weekly limit is used up, the app switches Antigravity to the best Gemini account
+that is below that level and has weekly room, and tells you. It waits 10 minutes after a switch
+before switching again. If no Gemini account has room, it tells you once. Antigravity may need to be
+reopened before it follows a switch.
+
 ## Gemini accounts
 
 Gemini accounts are the Google accounts you use for Gemini in [Antigravity](https://antigravity.google)
@@ -115,8 +142,9 @@ Antigravity Manager is not needed. Without Antigravity nothing changes.
 - If Antigravity is signed in with an account the app has not seen yet, a note says so; its quota
   appears once the app has picked it up.
 
-The account strip shows the Gemini account in use next to the Claude one, each with its logo, and
-the tray icon's tooltip names it too. Auto-switch, alerts, the tray menu, the taskbar and the
+The account strip shows the Gemini account in use next to the Claude one. At the top of the screen
+each row is headed like the card: VSCode or Antigravity with its logo and the plan (Pro, Max,
+Ultra, ...), the email of the account in use below. The tray icon's tooltip names it too. Auto-switch, alerts, the tray menu, the taskbar and the
 bubble stay with your Claude accounts.
 The app reads fresh quotas straight from Google (the same endpoints Antigravity uses) at most
 every 5 minutes; in between it shows the last quotas it saved.
@@ -183,12 +211,12 @@ The gear icon, or "Settings…" in the tray menu.
 
 | Tab | Options |
 | --- | --- |
-| Look | Theme (system, dark, light), size, what the window shows first, compact list |
+| Look | Theme (system, dark, light), size, what the window shows first, compact list, list on click |
 | Windows | Start with Windows, what closing the window does, global hotkeys, taskbar progress, tray number, account strip, floating bubble |
 | Alerts | Usage alerts on or off, alert level, quiet hours |
 | Auto-switch | See [Auto-switch](#auto-switch) |
 | Accounts | Sign in with the default browser or a pasted code, back up and restore accounts, export the usage history |
-| Updates | Version of the app and of cswap, check and update buttons |
+| Updates | Version of the app (with check and update buttons) and the installed cswap version |
 
 ## Updates
 
@@ -206,11 +234,9 @@ check off. A copy run from source cannot replace itself: it opens the release pa
 The only thing sent is an ordinary request to `api.github.com` for the public release list. No
 account names, emails or usage leave your PC.
 
-**cswap.** The app shows a notice when a newer cswap is out. It reads the version from cswap's own
-daily update check, so it normally makes no network request; only when that is more than two days
-old does it ask PyPI itself, at most once a day. "Update" runs `uv tool upgrade claude-swap` (or
-`pipx upgrade claude-swap`) in a console window. While it runs the app pauses its own cswap calls,
-because Windows cannot replace cswap.exe while it is in use.
+**cswap.** FoX does not check for or install cswap updates. It only runs `cswap --version` when it
+starts, shows the result in Settings > Updates, and if cswap is older than FoX needs (1.4.0) shows a
+notice with the command to run yourself: `uv tool upgrade claude-swap` (or `pipx upgrade claude-swap`).
 
 ## Signing in, backup and folders
 
@@ -253,7 +279,7 @@ shortcuts and its registry entries, and keeps your settings and history. To remo
 
 ## Troubleshooting
 
-- **"cswap is too old for this app".** Use the Update button on the notice, or run `uv tool upgrade claude-swap`.
+- **"cswap is too old for this app".** Close FoX and run `uv tool upgrade claude-swap` (or `pipx upgrade claude-swap`).
 - **"Claude refused the usage check" (error 403).** Try Re-login. If it stays, the block is on the
   account's side (for example a managed Team seat).
 - **"Usage checks paused".** Claude rate-limited the usage check. The card shows when cswap tries again.

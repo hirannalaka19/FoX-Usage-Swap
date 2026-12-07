@@ -107,9 +107,6 @@ class ActionsMixin:
         self.toast.show(f"Copied  {text}")
 
     def _ask_switch(self, acct: Account) -> None:
-        if self._upgrading():
-            self.toast.show("Wait until the cswap update finishes", "info")
-            return
         in_use = self._active_account()
         if self.switching:
             self.toast.show("A switch is already in progress", "info")

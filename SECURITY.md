@@ -5,13 +5,13 @@ and taken seriously.
 
 ## Supported versions
 
-Only the [latest release](https://github.com/hirannalaka19/Tool-CSSWAP/releases/latest) gets fixes.
+Only the [latest release](https://github.com/hirannalaka19/FoX-Usage-Swap/releases/latest) gets fixes.
 Installed copies offer to update themselves within a day of a new release.
 
 ## Reporting a problem
 
 Please **do not open a public issue**. Report it privately through
-[GitHub's security advisories](https://github.com/hirannalaka19/Tool-CSSWAP/security/advisories/new)
+[GitHub's security advisories](https://github.com/hirannalaka19/FoX-Usage-Swap/security/advisories/new)
 ("Report a vulnerability" on the Security tab). Include what you found, how to reproduce it and
 what an attacker could do with it.
 

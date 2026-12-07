@@ -307,8 +307,9 @@ def test_both_lists_show_with_the_account_in_use_of_each(make_app):
     assert [a.name for a in app.ag_shown] == ["Design", "Research"]
     assert all(isinstance(app.rows[a.key], AntigravityCard) for a in app.ag_shown)
     text = summary_text(app)
-    assert text.startswith("IN USE NOW personal VSCode · auto off") and "Next: work" in text    # Claude on the left
-    assert "Design Antigravity App · open PRO" in text and "No better account now" in text  # Gemini on the right
+    assert text.startswith("IN USE NOW VSCode personal@example.com auto off")            # Claude on the left
+    assert "Next  › work@example.com" in text                                            # emails, not names
+    assert "Antigravity design@example.com PRO auto off" in text and "No better account now" in text   # Gemini
     assert all(app.summary.find_withtag(tag) for tag in ("best", "auto", "agnow"))
     assert {"provider_all", "provider_claude", "provider_gemini"} <= toolbar_tags(app) and not app.errors
 
@@ -321,7 +322,7 @@ def test_the_filter_shows_one_kind_of_account(make_app):
     app._set_provider("claude")
     assert app.ag_shown == [] and len(app.shown) == 3 and all(isinstance(k, int) for k in app.rows)
     assert app.add_button.label == "Add Claude account"
-    assert "Antigravity App" in summary_text(app)      # the summary always shows both
+    assert "Antigravity design@example.com" in summary_text(app)   # the summary always shows both
     assert app.settings.provider == "claude"
 
 
@@ -426,8 +427,8 @@ def test_a_note_when_the_program_uses_an_account_the_manager_lacks(make_app):
     c = app.ag_message
     texts = " ".join(c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text")
     assert "design@example.com" in texts and "not in FoX's list yet" in texts
-    text = summary_text(app)                              # a long email is shortened; the tooltip has it whole
-    assert "design@exa" in text and "App · open" in text and "not in FoX's list yet" in text
+    text = summary_text(app)                              # the email in small type under "Antigravity"
+    assert "Antigravity design@example.com auto off" in text and "not in FoX's list yet" in text
 
 
 def test_a_manager_error_is_shown_and_the_claude_list_still_works(make_app):
@@ -645,7 +646,7 @@ def test_best_next_shows_in_the_summary_and_on_the_card(make_app, monkeypatch):
     app = ag_app(make_app, state=state_of(raw_account("design"), raw_account("research", five_left=0.95),
                                           raw_account("alpha", five_left=0.3)))
     text = summary_text(app)
-    assert "Next: Alpha" in text                         # research is used by the CLI
+    assert "Next  › alpha@example.com" in text           # research is used by the CLI
     research = app.antigravity.by_email("research@example.com")
     assert research.active                              # the CLI uses it: not recommended
     app_only = (Host("app", "Antigravity App", "design@example.com", True, True),)
@@ -653,7 +654,7 @@ def test_best_next_shows_in_the_summary_and_on_the_card(make_app, monkeypatch):
     app.antigravity = AgState(ag.with_hosts(ag.parse_accounts(raws), app_only), app_only, NOW)
     app._render()
     text = summary_text(app)
-    assert "Next: Research" in text
+    assert "Next  › research@example.com" in text
     research = app.antigravity.by_email("research@example.com")
     card = app.rows[research.key]
     assert card.view.recommended and not app.rows[app.antigravity.in_use().key].view.recommended
@@ -714,8 +715,8 @@ def test_strip_at_the_top_is_a_slim_row_per_account(make_app):
     assert strip.h == int((2 * ROWS_PAD + 2 * ROW_H + ROW_GAP) * s)       # two rows
     c = strip.canvas
     texts = [c.itemcget(i, "text").strip() for i in c.find_all() if c.type(i) == "text"]
-    assert texts[:2] == ["personal", "VSCode · Claude Code"] or texts.index("VSCode · Claude Code") > 0
-    assert "Antigravity App · open" in texts and "Design" in texts and "Pro" in texts
+    assert texts.index("VSCode") < texts.index("personal@example.com") < texts.index("Antigravity")   # Claude first
+    assert texts.index("Antigravity") < texts.index("PRO") < texts.index("design@example.com")       # plan, email
     assert texts.count("5h") == 2 and texts.count("7d") == 2              # a bar for each limit of each account
     assert not any(c.type(i) == "line" for i in c.find_all())
     assert strip.rect()[2] == strip.area[2] and not app.errors            # still in the very corner
@@ -743,7 +744,7 @@ def test_in_use_sides_carry_the_limits_or_say_why_not():
     state = state_of(raw_account("design", five_left=0.25), raw_account("alpha", five_left=0.9))
     side = in_use.gemini_in_use(state, NOW)
     assert (side.kind, side.name, side.where, side.plan.label, side.best) == \
-        ("gemini", "Design", "Antigravity App · open", "Pro", "Alpha")
+        ("gemini", "design@example.com", "open", "Pro", "alpha@example.com")
     assert [(g.label, g.pct, g.resets) for g in side.gauges] == [("5h", 75.0, "2h 00m"), ("7d", 18.0, "4d 0h")]
     assert in_use.gemini_in_use(None, NOW) is None
     blocked = in_use.gemini_in_use(state_of(raw_account("design", disabled=True)), NOW)
@@ -752,6 +753,26 @@ def test_in_use_sides_carry_the_limits_or_say_why_not():
     assert (unmanaged.name, unmanaged.note) == ("design@example.com", "not in FoX's list yet")
     nobody = in_use.claude_in_use(None, None, NOW, "VSCode")
     assert (nobody.name, nobody.note, nobody.best) == ("No account in use", "switch to an account", None)
+
+
+def test_the_claude_side_shows_the_fable_limit_as_a_third_ring(make_app):
+    import in_use
+    from cswap_data import Window
+    five = Window("5h", "five_hour", 10.0, NOW + timedelta(hours=2))
+    week = Window("7d", "seven_day", 48.0, NOW + timedelta(days=4))
+    fable = Window("Fable", "scoped", 30.0, NOW + timedelta(days=3))
+    gauges = in_use.gauges_of((five, week, fable), NOW)
+    assert [(g.label, g.pct, g.model) for g in gauges] == [("5h", 10.0, False), ("7d", 48.0, False),
+                                                          ("Fable", 30.0, True)]
+    other = Window("Other", "scoped", 5.0, NOW + timedelta(days=3))
+    assert len(in_use.gauges_of((five, week, fable, other), NOW)) == 3        # room for one model ring
+    import ui_now
+    app = make_app()
+    c = tk.Canvas(app.root)
+    side = in_use.InUse("claude", "work@example.com", "auto at 95%", None, gauges)
+    ui_now.draw_now_card(c, app.ui, 0, 0, 520, (side,))
+    texts = [c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text"]
+    assert {"5h", "7d", "Fable", "30%"} <= set(texts)
 
 
 def test_the_card_next_buttons_switch_each_kind(make_app, monkeypatch):
@@ -763,7 +784,7 @@ def test_the_card_next_buttons_switch_each_kind(make_app, monkeypatch):
     for tag in ("best", "agbest"):                       # Claude's Next, Gemini's Next
         x1, y1, x2, y2 = c.bbox(c.find_withtag(tag)[-1])
         assert x2 > x1 and y2 > y1
-    assert "Next: work" in summary_text(app) and "Next: Alpha" in summary_text(app)
+    assert "Next  › work@example.com" in summary_text(app) and "Next  › alpha@example.com" in summary_text(app)
     app._ask_ag_switch(app.antigravity.by_email("alpha@example.com"))      # what Gemini's Next runs
     base_pump(app, lambda: calls)
     assert calls == ["id-alpha"] and not app.errors

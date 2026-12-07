@@ -64,6 +64,13 @@ def _bubble(app: FoxUsageSwapApp) -> tk.Misc:
     return app.bubble
 
 
+def _folded(app: FoxUsageSwapApp) -> tk.Misc:
+    """Just the "In use now" card, as the window opens (the list comes with a click)."""
+    if not app.list_folded:
+        app._fold_list()
+    return app.root
+
+
 def _settings(section: int) -> Callable[[FoxUsageSwapApp], tk.Misc]:
     def opened(app: FoxUsageSwapApp) -> tk.Misc:
         app.open_settings(section=section)
@@ -73,6 +80,7 @@ def _settings(section: int) -> Callable[[FoxUsageSwapApp], tk.Misc]:
 
 SHOTS = (
     Shot("main"),
+    Shot("in-use", settings={"fold_list": True}, window=_folded),
     Shot("main-light", theme="light"),
     Shot("all-accounts", view="all"),
     Shot("compact", view="all", settings={"compact": True}),
@@ -120,7 +128,7 @@ def take(shot: Shot, out: Path) -> list[str]:
     errors: list[str] = []
     with tempfile.TemporaryDirectory(prefix="fox-shot-") as folder:
         services = demo.demo_services(Path(folder), theme=shot.theme, view=shot.view,
-                                      alerts_enabled=False, **shot.settings)
+                                      alerts_enabled=False, **{"fold_list": False, **shot.settings})
         app = FoxUsageSwapApp(root, services)
         root.report_callback_exception = lambda kind, value, _trace: errors.append(f"{kind.__name__}: {value}")
         root.update_idletasks()

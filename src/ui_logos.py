@@ -3,7 +3,9 @@
 The logos are `claude.png` and `gemini.png` in the assets folder (bundled at the
 root of the .exe). Each is scaled once per size and cached with the other
 shapes. If a file is missing, a drawn stand-in is used instead: a burst of
-rounded rays for Claude, the four-pointed sparkle for Gemini.
+rounded rays for Claude, the four-pointed sparkle for Gemini. The program
+logos ("vscode", "antigravity") come from the installed programs instead
+(see program_icons).
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageTk
 
+import program_icons
 import ui_theme as t
 from resources import resource_path
 from ui_shapes import DOWNSCALE, SUPERSAMPLE, clear, put, rgba
@@ -29,6 +32,8 @@ GEMINI_SHARE = 0.86                         # the Gemini sparkle's size inside a
 @lru_cache(maxsize=None)
 def logo_source(kind: str) -> Image.Image | None:
     """The full-size logo, or None when its file is missing or unreadable."""
+    if kind not in LOGO_FILES:
+        return None
     path = resource_path(LOGO_FILES[kind])
     try:
         with Image.open(path) as img:
@@ -56,6 +61,8 @@ def render_claude_mark(size: int, color: str = CLAUDE_ORANGE) -> Image.Image:
 
 
 def render_logo(kind: str, size: int) -> Image.Image:
+    if kind in program_icons.PROGRAM_NAMES:
+        return program_icons.render_program_icon(kind, size)
     source = logo_source(kind)
     if source is not None:
         return source.resize((size, size), Image.LANCZOS)

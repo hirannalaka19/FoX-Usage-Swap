@@ -65,7 +65,7 @@ def make_app(tmp_path, monkeypatch):
         data = {"snap": snapshot(*(accounts or HEALTHY))}
         settings_file = tmp_path / "settings.json"
         if not settings_file.exists():                 # most tests look at the whole list
-            settings_file.write_text(json.dumps({"view": view}), encoding="utf-8")
+            settings_file.write_text(json.dumps({"view": view, "fold_list": False}), encoding="utf-8")
         services = Services(load=lambda: data["snap"], settings_path=settings_file,
                             history_path=tmp_path / "history.jsonl", tray=False, system_features=False,
                             **services_extra)
@@ -388,7 +388,7 @@ def test_sign_in_is_refused_when_cswap_is_too_old(make_app, monkeypatch):
     app._ask_relogin(app._account_by_number(3))
     assert started == [] and not dialogs(app) and "needs cswap 1.4.0" in toast_text(app)
     app.chrome_keys.pop("notices", None)
-    assert any(n.action == "Update" and "too old" in n.text for n in app._notices())
+    assert any(not n.action and "too old" in n.text for n in app._notices())
 
 
 def test_tray_commands_and_settings_toggles(make_app, monkeypatch):
@@ -407,3 +407,17 @@ def test_tray_commands_and_settings_toggles(make_app, monkeypatch):
     assert not app.settings.alerts_enabled and app.settings.on_close == "tray"
     app._on_close()                                                # no tray: closing quits
     assert app.closing and not app.errors
+
+
+def test_reference_cycles_are_collected_on_the_tk_thread(make_app, monkeypatch):
+    import gc
+    import threading
+    app = make_app()
+    threads = []
+    monkeypatch.setattr(gc, "collect", lambda *a: threads.append(threading.current_thread()))
+    monkeypatch.setattr(gc, "isenabled", lambda: False)        # as in the app: automatic collection off
+    app._collect_garbage()
+    assert threads == [threading.main_thread()]
+    monkeypatch.setattr(gc, "isenabled", lambda: True)
+    app._collect_garbage()
+    assert len(threads) == 1                                    # nothing to do while Python collects itself

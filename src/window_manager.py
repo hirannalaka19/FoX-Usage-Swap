@@ -155,6 +155,12 @@ class WindowManager:
         self.normal = geo
         self.root.geometry(geo.to_tk())
 
+    def max_height(self) -> int | None:
+        """Tallest window body that fits on the monitor the window is on; None when not known."""
+        geo = self.docked or self.normal
+        here = self._monitor_of(geo) if geo is not None else None
+        return max_client_height(here, self.scale) if here is not None else None
+
     def _monitor_of(self, geo: Geometry) -> mon.Monitor | None:
         self.monitors = mon.list_monitors() or self.monitors
         return mon.monitor_at(self.monitors, geo.x + geo.width // 2, geo.y + 20)
