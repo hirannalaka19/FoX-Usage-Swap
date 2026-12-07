@@ -22,18 +22,19 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from cswap_data import CREATE_NO_WINDOW, Plan, Window, parse_time
+from cswap_data import CREATE_NO_WINDOW, Plan, Window, effective_pct, parse_time
 
 AM_TIMEOUT_S = 30
 REFRESH_TIMEOUT_S = 90
 QUOTA_REFRESH_S = 300            # ask Google for fresh quotas at most every 5 minutes
+CREATE_NEW_CONSOLE = 0x00000010
 TARGETS = ("all", "app", "ide", "cli", "plugin")
 TARGET_LABELS = {"all": "every Antigravity host", "app": "Antigravity App", "ide": "Antigravity IDE",
                  "cli": "Antigravity CLI", "plugin": "Antigravity plugin"}
 HOST_NAMES = {"app": "App", "ide": "IDE", "cli": "CLI", "plugin": "Plugin"}
 WINDOW_KINDS = {"5h": ("five_hour", "5-hour"), "weekly": ("seven_day", "Weekly")}
 DISABLED_SUFFIX = "-disabled"
-TIER_PLANS = {"free": ("Free", "free"), "pro": ("Pro", "pro"), "ultra": ("Ultra", "ultra")}
+TIER_PLANS = {"free": ("Free", "gemini_free"), "pro": ("Pro", "gemini_pro"), "ultra": ("Ultra", "gemini_ultra")}
 TARGET_RE = re.compile(r"Target:\s*([a-z]+)", re.IGNORECASE)
 NO_ACCOUNT = {"", "-", "—", "none"}
 MS_EPOCH_FROM = 100_000_000_000   # a larger "seconds" value is really milliseconds
@@ -140,6 +141,24 @@ class AgState:
         return tuple(h for h in self.hosts if h.email and h.email.lower() == key)
 
 
+def room_left(account: AgAccount, now: datetime) -> float | None:
+    """Percent left on the account's fullest quota window; None without quota data."""
+    if not account.windows:
+        return None
+    return min(100.0 - effective_pct(w, now) for w in account.windows)
+
+
+def recommend(state: AgState, now: datetime) -> AgAccount | None:
+    """The Gemini account to switch to next: no Antigravity program uses it, usable, most room left."""
+    best, best_room = None, 0.0
+    for acct in state.accounts:
+        room = room_left(acct, now)
+        if acct.active or acct.blocked or room is None or room <= best_room:
+            continue
+        best, best_room = acct, room
+    return best
+
+
 # ----- finding and running am -----
 def find_am() -> str | None:
     """am.exe from Antigravity Manager's install folder, or None when it is not installed."""
@@ -172,7 +191,7 @@ def parse_plan(tier: object) -> Plan | None:
     if not isinstance(tier, str) or not tier.strip():
         return None
     found = TIER_PLANS.get(tier.strip().lower())
-    return Plan(*found) if found else Plan(tier.strip().title(), "other")
+    return Plan(*found) if found else Plan(tier.strip().title(), "gemini_other")
 
 
 def parse_windows(groups: object) -> tuple[Window, ...]:
@@ -352,6 +371,24 @@ class Loader:
         if not hosts and current.strip():
             notes.append("Could not tell which account Antigravity uses (unknown `am current` output).")
         return AgState(with_hosts(accounts, hosts), hosts, now, notes[0] if notes else None)
+
+
+def start_login() -> subprocess.Popen:
+    """Console window running `am login`: Google sign-in in the browser; am saves the account."""
+    exe = find_am()
+    if exe is None:
+        raise AmError("Antigravity Manager is not installed.")
+    try:
+        return subprocess.Popen([exe, "login"], cwd=str(Path.home()), creationflags=CREATE_NEW_CONSOLE)
+    except OSError as exc:
+        raise AmError(f"Could not open the sign-in window: {exc.strerror or exc}") from exc
+
+
+def delete(account: AgAccount, run: Callable[..., str] = run_am) -> None:
+    """`am delete <id>`: Antigravity Manager forgets the account and its saved login."""
+    if not account.id or account.id.startswith("-"):
+        raise AmError("This Gemini account has an id am cannot take.")
+    run(["delete", account.id])
 
 
 def switch(account: AgAccount, target: str, run: Callable[..., str] = run_am) -> None:

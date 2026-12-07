@@ -1,9 +1,11 @@
-"""Antigravity accounts in the main window (mixed into the app class).
+"""Gemini accounts in the main window (mixed into the app class).
 
-Antigravity accounts live in their own list next to the Claude ones: auto-switch,
-alerts, the strip and every cswap action only ever see Claude accounts. This
-mixin loads them (on the refresh worker), filters and draws them, shows the
-Antigravity account in use in the summary, and switches through `am`.
+Gemini accounts are the Google accounts Antigravity (App, IDE, CLI) signs in
+with, managed by Antigravity Manager's `am`. They live in their own list next to
+the Claude ones: auto-switch, alerts, the strip and every cswap action only ever
+see Claude accounts. This mixin loads them (on its own thread), filters and draws
+them, shows the Gemini account in use in the summary, signs in new ones
+(`am login`) and switches through `am switch`.
 """
 
 from __future__ import annotations
@@ -12,22 +14,30 @@ import threading
 import tkinter as tk
 from datetime import datetime
 
-import antigravity_data as ag
 import ui_icons as icons
+
+import antigravity_data as ag
 import ui_theme as t
 import view
 from antigravity_data import AgAccount, AgState
 from cswap_actions import SwitchResult
 from error_log import log_exception
-from ui_ag_card import AgCardView, AntigravityCard, AntigravityRow
+from app_actions import ICON_COPY, ICON_DELETE, ICON_MAIL, ICON_SWITCH
+from app_list import ICON_ADD
+from ui_ag_card import AgCardView, AntigravityCard, AntigravityRow, uses
 from ui_card import CardActions
 from ui_details import DetailActions
+from ui_plan import draw_sparkle
 from ui_shapes import put
-from ui_widgets import canvas_button, hover_bind, reset_canvas
+from ui_widgets import MenuItem, PopupMenu, canvas_button, hover_bind, reset_canvas
 
-PROVIDER_LABELS = {"all": "All", "claude": "Claude", "antigravity": "Antigravity"}
+# The filter names where the accounts are used: Claude Code in VS Code, Gemini in Antigravity.
+PROVIDER_LABELS = {"all": "All", "claude": "VSCode", "gemini": "Antigravity"}
+PROVIDER_TIPS = {"all": "Show Claude and Gemini accounts", "claude": "Show Claude accounts (VS Code)",
+                 "gemini": "Show Gemini accounts (Antigravity)"}
 FILTER_H = 32                    # the All / Claude / Antigravity switch above the search box
-AG_SUMMARY_H = 42                # the "Antigravity in use" line under the summary
+AG_SUMMARY_H = 58                # the Gemini row under the summary: now, best next, program
+GEMINI = "GEMINI"
 
 
 def _noop(*_args: object) -> None:
@@ -79,7 +89,7 @@ class AntigravityMixin:
         return self.antigravity is not None
 
     def _shows_claude(self) -> bool:
-        return not self._ag_available() or self.settings.provider != "antigravity"
+        return not self._ag_available() or self.settings.provider != "gemini"
 
     def _shows_ag(self) -> bool:
         return self._ag_available() and self.settings.provider != "claude"
@@ -92,7 +102,7 @@ class AntigravityMixin:
         if self.settings.view == "focus" and not self.query and in_use is not None:
             return [in_use]                 # like Claude: only the account in use, unless showing all
         found = [a for a in state.accounts if view.matches_text(self.query, a.name, a.email,
-                                                                a.plan.label if a.plan else "", "antigravity")]
+                                                                a.plan.label if a.plan else "", "gemini antigravity")]
         return view.sort_ag(found, self.settings.sort, now)
 
     def _ag_card_view(self, acct: AgAccount, now: datetime) -> AgCardView:
@@ -102,13 +112,14 @@ class AntigravityMixin:
             hosts=state.hosts_of(acct) if state else (), target=target,
             command=f"am switch --target {target} {acct.email}",
             expanded=self.settings.is_expanded(acct.key) and not self.settings.compact,
+            recommended=state is not None and ag.recommend(state, now) is acct,
         )
 
     def _ag_actions(self) -> CardActions:
         details = DetailActions(toggle_pause=_noop, edit_threshold=_noop, edit_priority=_noop, edit_note=_noop,
                                 map_folder=_noop, unmap_folder=_noop)
         return CardActions(copy=self._copy, switch=self._ask_ag_switch, relogin=_noop, rename=_noop,
-                           toggle_details=self._toggle_ag_details, menu=_noop, details=details,
+                           toggle_details=self._toggle_ag_details, menu=self._open_ag_menu, details=details,
                            drag_start=_noop, drag_move=_noop, drag_end=_noop)
 
     def _ag_kind(self) -> str:
@@ -132,6 +143,13 @@ class AntigravityMixin:
         cells += [self.rows[a.key] for a in self.ag_shown if a.key in self.rows]
         return cells
 
+    def _ag_in_use_cell(self) -> tk.Widget | None:
+        """The card of the Gemini account in use, when it is in the list."""
+        in_use = self.antigravity.in_use() if self.antigravity else None
+        if in_use is None or in_use not in self.ag_shown:
+            return None
+        return self.rows.get(in_use.key)
+
     def _ag_note(self) -> tuple[str, str] | None:
         state = self.antigravity
         if state is None or not self._shows_ag():
@@ -143,9 +161,9 @@ class AntigravityMixin:
         if unmanaged and host is not None:
             return (f"Antigravity {host.short} uses {unmanaged}",
                     "Antigravity Manager does not have this account, so its quota is unknown. "
-                    "Add it in Antigravity Manager to see it here.")
+                    "Press + and choose Gemini account to add it.")
         if not state.accounts and not self.query:
-            return "No Antigravity accounts yet", "Add one in Antigravity Manager; it shows up here."
+            return "No Gemini accounts yet", "Press + and choose Gemini account to sign one in."
         return None
 
     def _draw_ag_message(self, title: str, detail: str) -> tk.Canvas:
@@ -156,8 +174,8 @@ class AntigravityMixin:
         reset_canvas(c)
         c.configure(width=self.card_w, height=h)
         put(c, 0, 0, self.shapes.rounded(self.card_w, h, 16 * s, t.SURFACE, t.EDGE, s))
-        c.create_text(18 * s, 16 * s, text=icons.CHIP, anchor="w", fill=t.VIOLET, font=f.icon_small)
-        c.create_text(38 * s, 16 * s, text="ANTIGRAVITY", anchor="w", fill=t.VIOLET, font=f.tiny)
+        draw_sparkle(c, self.ui, 18 * s, 16 * s, 12)
+        c.create_text(38 * s, 16 * s, text=GEMINI, anchor="w", fill=t.GEMINI_BLUE, font=f.tiny)
         c.create_text(18 * s, 38 * s, text=t.ellipsize(f.strong, title, self.card_w - 36 * s), anchor="w",
                       fill=t.TEXT, font=f.strong)
         c.create_text(18 * s, 54 * s, text=detail, anchor="nw", fill=t.MUTED, font=f.small, width=self.card_w - 36 * s)
@@ -170,25 +188,46 @@ class AntigravityMixin:
             return ()
         host = state.current_host()
         acct = state.in_use()
-        return (host.target if host else None, host.email if host else None, acct.name if acct else None,
-                acct.plan.label if acct and acct.plan else None, state.error)
+        best = ag.recommend(state, datetime.now().astimezone())
+        return (host.target if host else None, host.email if host else None, host.running if host else None,
+                acct.name if acct else None, acct.plan.label if acct and acct.plan else None,
+                best.email if best else None, state.error)
 
     def _draw_ag_summary(self, c: tk.Canvas, y: float, width: float) -> float:
-        """'ANTIGRAVITY NOW  name · Pro · App' under the summary; returns the height used."""
+        """Gemini's row under the summary, laid out like Claude's: now, best next, program.
+        Returns the height used."""
         state = self.antigravity
         if state is None:
             return 0
         s, f = self.s, self.fonts
         h = (AG_SUMMARY_H - 8) * s
         put(c, self.margin, y, self.shapes.rounded(width, h, 12 * s, t.SURFACE_2))
-        x, cy = self.margin + 14 * s, y + h / 2
-        c.create_text(x + 5 * s, cy, text=icons.CHIP, fill=t.VIOLET, font=f.icon_small)
-        c.create_text(x + 15 * s, cy, text="ANTIGRAVITY NOW", anchor="w", fill=t.FAINT, font=f.tiny)
-        vx = x + 15 * s + f.tiny.measure("ANTIGRAVITY NOW") + 12 * s
-        value, token, tip = self._ag_in_use_text(state)
-        c.create_text(vx, cy, text=t.ellipsize(f.strong, value, self.margin + width - 12 * s - vx), anchor="w",
-                      fill=t.color(token), font=f.strong, tags=("agnow",))
-        hover_bind(c, "agnow", tip=tip, cursor="arrow")
+        best = ag.recommend(state, datetime.now().astimezone())
+        now_value, now_token, now_tip = self._ag_in_use_text(state)
+        cols = [
+            (f"{GEMINI} NOW", now_value, now_token, now_tip, "agnow", None),
+            ("BEST NEXT", best.name if best else "—", "GREEN" if best else "MUTED",
+             f"Click to switch Antigravity to {best.name}" if best else "No other Gemini account has more room",
+             "agbest", (lambda: self._ask_ag_switch(best)) if best else None),
+            ("PROGRAM", *self._ag_program_text(state), "agprog", None),
+        ]
+        col_w = width / len(cols)
+        for i, (label, value, token, tip, tag, command) in enumerate(cols):
+            x = self.margin + col_w * i + 14 * s
+            if i == 0:
+                draw_sparkle(c, self.ui, x, y + 16 * s, 11, tags=(tag,))
+            else:
+                c.create_text(x + 5 * s, y + 16 * s, text=icons.ARROW_UP if i == 1 else icons.MONITOR,
+                              fill=t.FAINT, font=f.icon_small, tags=(tag,))
+            c.create_text(x + 15 * s, y + 16 * s, text=label, anchor="w", fill=t.FAINT, font=f.tiny, tags=(tag,))
+            c.create_text(x, y + 33 * s, text=t.ellipsize(f.strong, value, col_w - 22 * s), anchor="w",
+                          fill=t.color(token), font=f.strong, tags=(tag,))
+            hover_bind(c, tag, tip=tip, cursor="hand2" if command else "arrow")
+            if command is not None:
+                c.tag_bind(tag, "<ButtonRelease-1>", lambda _e, run=command: run())
+            if i:
+                lx = self.margin + col_w * i
+                c.create_line(lx, y + 12 * s, lx, y + h - 12 * s, fill=t.EDGE)
         return AG_SUMMARY_H * s
 
     @staticmethod
@@ -199,12 +238,21 @@ class AntigravityMixin:
         acct = state.in_use()
         where = f"Antigravity {host.short}" + (" (open)" if host.running else "")
         if acct is None:
-            return f"{host.email} · {host.short}", "TEXT", f"{where} · not in Antigravity Manager"
+            return host.email, "TEXT", f"{where} · {host.email} · not in Antigravity Manager"
         plan = f" · {acct.plan.label}" if acct.plan else ""
-        return f"{acct.name}{plan} · {host.short}", "VIOLET", f"{where} · {acct.email}"
+        return f"{acct.name}{plan}", "GEMINI_BLUE", f"{where} · {acct.email}"
+
+    @staticmethod
+    def _ag_program_text(state: AgState) -> tuple[str, str, str]:
+        """Which Antigravity program the 'now' account belongs to: 'App · open'."""
+        host = state.current_host()
+        if host is None or not host.email:
+            return "—", "MUTED", "No Antigravity program is signed in"
+        signed_in = ", ".join(f"{h.label}: {h.email}" for h in state.hosts if h.email)
+        return (f"{host.short} · open" if host.running else host.short), "TEXT", signed_in
 
     def _draw_provider_filter(self, c: tk.Canvas, y: float, right: float) -> float:
-        """All / Claude / Antigravity; returns the height used."""
+        """All / Claude / Gemini; returns the height used."""
         if not self._ag_available():
             return 0
         s, f = self.s, self.fonts
@@ -218,7 +266,7 @@ class AntigravityMixin:
             canvas_button(c, self.ui, (x1, y + 3 * s, x1 + seg_w, y + h - 3 * s), tag=f"provider_{key}",
                           label=label, fg=t.TEXT if on else t.MUTED, bg=t.SURFACE if on else t.SURFACE_2,
                           hover=t.SURFACE if on else t.SURFACE_3, radius=7 * s, font=f.small,
-                          tip=f"Show {label.lower()} accounts" if key != "all" else "Show Claude and Antigravity accounts",
+                          tip=PROVIDER_TIPS[key],
                           command=lambda k=key: self._set_provider(k))
         return FILTER_H * s
 
@@ -243,7 +291,7 @@ class AntigravityMixin:
             self.toast.show(f"{acct.name}: {acct.blocked}", "info")
             return
         if self.ag_switching:
-            self.toast.show("An Antigravity switch is already in progress", "info")
+            self.toast.show("A Gemini switch is already in progress", "info")
             return
         self.ag_switching = True
         self.toast.show(f"Switching {where} to {acct.name}…", "info")
@@ -252,4 +300,42 @@ class AntigravityMixin:
             ag.switch(acct, target)
             return SwitchResult(True, f"{where} now uses {acct.name}")
 
-        self._background("antigravity switch", work, kind="ag_switched")
+        self._background("gemini switch", work, kind="ag_switched")
+
+    def _open_ag_menu(self, acct: AgAccount, x: int, y: int) -> None:
+        target = self.settings.ag_target
+        items: list[MenuItem] = []
+        if not already_on(self.antigravity, acct, target) and not acct.blocked:
+            items.append(MenuItem(ICON_SWITCH, "Switch to this account", lambda: self._ask_ag_switch(acct), t.BRAND))
+        items += [
+            MenuItem(ICON_ADD, "Add a Gemini account…", self._ask_add_gemini),
+            MenuItem(ICON_COPY, "Copy switch command", lambda: self._copy(f"am switch --target {target} {acct.email}")),
+            MenuItem(ICON_MAIL, "Copy email", lambda: self._copy(acct.email)),
+            MenuItem(ICON_DELETE, "Remove account…", lambda: self._ask_remove_gemini(acct), t.RED),
+        ]
+        PopupMenu(self.root, self.ui, items, x, y)
+
+    def _ask_remove_gemini(self, acct: AgAccount) -> None:
+        state = self.antigravity
+        hosts = state.hosts_of(acct) if state else ()
+        still = (f" {uses(hosts)} it now and stays signed in until you switch." if hosts else "")
+        body = (f"Antigravity Manager forgets {acct.email} and its saved Google login.{still} "
+                "You can add it again with + and Gemini account.")
+        self._dialog(title=f"Remove {acct.name}?", body=body, confirm="Remove", danger=True,
+                     on_confirm=lambda _v: self._remove_gemini(acct))
+
+    def _remove_gemini(self, acct: AgAccount) -> None:
+        def work() -> SwitchResult:
+            ag.delete(acct)
+            return SwitchResult(True, f"Removed {acct.name} from Antigravity Manager")
+        self._background("gemini remove", work)
+
+    def _ask_add_gemini(self) -> None:
+        """Sign in a Google account with `am login`; Antigravity Manager saves it."""
+        if self._login_busy():
+            return
+        body = ("A console window opens and your default browser shows the Google sign-in page. Sign in "
+                "with the Google account you want to use for Gemini in Antigravity. Antigravity Manager "
+                "saves it, and it shows up here. Nothing is switched.")
+        self._dialog(title="Add a Gemini account", body=body, confirm="Sign in",
+                     on_confirm=lambda _v: self._start_login(ag.start_login))

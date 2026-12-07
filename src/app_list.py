@@ -195,12 +195,22 @@ class ListMixin:
             self.body.yview_scroll(int(-event.delta / 120), "units")
 
     def _make_add_button(self) -> tk.Canvas:
-        s = self.s
-        h = int(46 * s)
+        h = int(46 * self.s)
         c = tk.Canvas(self.inner, width=self.card_w, height=h, bg=t.BG, highlightthickness=0)
-        canvas_button(c, self.ui, (0, 0, self.card_w, h), tag="add", label="Add account", icon=ICON_ADD,
-                      fg=t.MUTED, bg=t.SURFACE, hover=t.SURFACE_2, radius=14 * s, command=self._ask_add_account)
+        c.label = None
         return c
+
+    def _label_add_button(self) -> None:
+        """'Add account', or 'Add Claude account' / 'Add Gemini account' when the list shows one kind."""
+        kind = {"claude": "Claude ", "gemini": "Gemini "}.get(self.settings.provider, "") if self._ag_available() else ""
+        label = f"Add {kind}account"
+        c = self.add_button
+        if c.label == label:
+            return
+        c.label = label
+        reset_canvas(c)
+        canvas_button(c, self.ui, (0, 0, self.card_w, int(46 * self.s)), tag="add", label=label, icon=ICON_ADD,
+                      fg=t.MUTED, bg=t.SURFACE, hover=t.SURFACE_2, radius=14 * self.s, command=self._ask_add_account)
 
     def _draw_message(self, title: str, detail: str) -> None:
         c, s, f = self.message, self.s, self.fonts
@@ -222,11 +232,19 @@ class ListMixin:
         elif not self.shown and not self.query and self._shows_claude() and not accounts and not ag_cells:
             self._draw_message("No accounts yet", "Press + to add your first Claude account.")
             cells.append(self.message)
+        # Both accounts in use lead the list: Claude's, then Gemini's, then the overview and the rest.
+        top = 1 if self.shown and self.shown[0].active else 0
+        gemini = self._ag_in_use_cell()
+        if gemini is not None:
+            ag_cells.remove(gemini)
+            cells.insert(top, gemini)
+            top += 1
         if self._has_overview():
             self.overview.show(self._overview_view(datetime.now(timezone.utc)))
-            cells.insert(1, self.overview)
+            cells.insert(top, self.overview)
         cells += ag_cells
-        if not self._focus_mode() and self._shows_claude():
+        if not self._focus_mode():
+            self._label_add_button()
             cells.append(self.add_button)
         return cells
 

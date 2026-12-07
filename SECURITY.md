@@ -21,7 +21,7 @@ Never include real tokens, backup files or account email addresses in a report.
 
 - It never reads or stores a login itself. Logins stay with [cswap](https://pypi.org/project/claude-swap/);
   the app only reads the profile part of cswap's files, never tokens.
-- Antigravity accounts are read with Antigravity Manager's `am list --json`, whose answer includes
+- Gemini accounts are read with Antigravity Manager's `am list --json`, whose answer includes
   each account's OAuth tokens. The app keeps only the email, name, plan, quota and model list; the
   tokens are dropped as soon as the answer is read and are never stored, logged or shown, and error
   messages about `am` never include its output.

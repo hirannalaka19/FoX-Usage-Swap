@@ -21,6 +21,7 @@ import view
 from cswap_actions import (
     SwitchResult, normalize_alias, remove_account, set_alias, start_add_account, start_relogin, switch_account,
 )
+from antigravity_data import AmError
 from cswap_data import Account, CswapError, recommend
 from cswap_version import MIN_VERSION
 from error_log import log_exception
@@ -153,7 +154,7 @@ class ActionsMixin:
     def _start_login(self, starter: Callable[[], subprocess.Popen]) -> bool:
         try:
             self.login_proc = starter()
-        except CswapError as exc:
+        except (CswapError, AmError) as exc:
             self.toast.show(str(exc), "error")
             return False
         self.toast.show("Finish the sign-in in the console window", "info")
@@ -186,6 +187,17 @@ class ActionsMixin:
                      on_confirm=lambda _v: self._start_login(self._relogin_starter(acct)))
 
     def _ask_add_account(self) -> None:
+        """Claude or Gemini? With Antigravity Manager installed both can be added; the filter decides first."""
+        if self._ag_available() and self.settings.provider == "gemini":
+            self._ask_add_gemini()
+        elif self._ag_available() and self.settings.provider == "all":
+            self._dialog(title="Add an account", body="Which kind of account do you want to add?",
+                         confirm="Claude account", on_confirm=lambda _v: self._ask_add_claude(),
+                         other=("Gemini account", self._ask_add_gemini))
+        else:
+            self._ask_add_claude()
+
+    def _ask_add_claude(self) -> None:
         if self._login_busy() or not self._sign_in_supported():
             return
         body = f"{self._sign_in_steps()} Use the Claude account you want to add.{self.STAYS}"

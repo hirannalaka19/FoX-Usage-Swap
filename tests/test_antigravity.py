@@ -84,7 +84,7 @@ def test_tokens_and_device_data_are_never_kept():
 
 def test_account_fields_plan_and_quota_windows():
     (a,) = ag.parse_accounts(json.dumps([raw_account(five_left=0.66, week_left=0.82)]))
-    assert (a.id, a.email, a.name, a.plan.label, a.plan.kind) == ("id-design", "design@example.com", "Design", "Pro", "pro")
+    assert (a.id, a.email, a.name, a.plan.label, a.plan.kind) == ("id-design", "design@example.com", "Design", "Pro", "gemini_pro")
     assert [(w.kind, w.label, w.pct) for w in a.windows] == [("five_hour", "5-hour", 34.0), ("seven_day", "Weekly", 18.0)]
     assert a.windows[0].resets_at is not None and a.blocked is None and a.updated_at is not None
 
@@ -102,8 +102,9 @@ def test_internal_models_without_a_shown_name_are_left_out():
     assert all("tab" not in m.name for m in a.models) and len(a.models) == 3
 
 
-@pytest.mark.parametrize("tier, label, kind", [("FREE", "Free", "free"), ("PRO", "Pro", "pro"),
-                                                ("ULTRA", "Ultra", "ultra"), ("enterprise", "Enterprise", "other")])
+@pytest.mark.parametrize("tier, label, kind", [("FREE", "Free", "gemini_free"), ("PRO", "Pro", "gemini_pro"),
+                                                ("ULTRA", "Ultra", "gemini_ultra"),
+                                                ("enterprise", "Enterprise", "gemini_other")])
 def test_tiers_become_plan_names(tier, label, kind):
     plan = ag.parse_plan(tier)
     assert (plan.label, plan.kind) == (label, kind)
@@ -301,7 +302,7 @@ def toolbar_tags(app):
 
 def test_no_antigravity_without_the_manager(make_app):
     app = make_app()
-    assert app.antigravity is None and app.ag_shown == [] and "ANTIGRAVITY" not in summary_text(app)
+    assert app.antigravity is None and app.ag_shown == [] and "GEMINI" not in summary_text(app)
     assert "provider_all" not in toolbar_tags(app)
 
 
@@ -311,18 +312,19 @@ def test_both_lists_show_with_the_account_in_use_of_each(make_app):
     assert [a.name for a in app.ag_shown] == ["Design", "Research"]
     assert all(isinstance(app.rows[a.key], AntigravityCard) for a in app.ag_shown)
     text = summary_text(app)
-    assert "CLAUDE NOW" in text and "personal" in text and "ANTIGRAVITY NOW" in text and "Design · Pro · App" in text
-    assert {"provider_all", "provider_claude", "provider_antigravity"} <= toolbar_tags(app) and not app.errors
+    assert "CLAUDE NOW" in text and "personal" in text and "GEMINI NOW" in text and "Design · Pro" in text and "App · open" in text
+    assert {"provider_all", "provider_claude", "provider_gemini"} <= toolbar_tags(app) and not app.errors
 
 
 def test_the_filter_shows_one_kind_of_account(make_app):
     app = ag_app(make_app)
-    app._set_provider("antigravity")
+    app._set_provider("gemini")
     assert app.shown == [] and [a.name for a in app.ag_shown] == ["Design", "Research"]
-    assert app.add_button.winfo_manager() == "" and len([k for k in app.rows if isinstance(k, str)]) == 2
+    assert app.add_button.label == "Add Gemini account" and len([k for k in app.rows if isinstance(k, str)]) == 2
     app._set_provider("claude")
     assert app.ag_shown == [] and len(app.shown) == 3 and all(isinstance(k, int) for k in app.rows)
-    assert "ANTIGRAVITY NOW" in summary_text(app)          # the summary always shows both
+    assert app.add_button.label == "Add Claude account"
+    assert "GEMINI NOW" in summary_text(app)          # the summary always shows both
     assert app.settings.provider == "claude"
 
 
@@ -427,7 +429,7 @@ def test_a_note_when_the_program_uses_an_account_the_manager_lacks(make_app):
     c = app.ag_message
     texts = " ".join(c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text")
     assert "design@example.com" in texts and "does not have" in texts
-    assert "design@example.com · App" in summary_text(app)
+    assert "design@example" in summary_text(app) and "App · open" in summary_text(app)
 
 
 def test_a_manager_error_is_shown_and_the_claude_list_still_works(make_app):
@@ -463,3 +465,187 @@ def base_pump_wait(flag, seconds=5.0):
     deadline = time.time() + seconds
     while not flag and time.time() < deadline:
         time.sleep(0.01)
+
+
+# ---------- names and adding accounts ----------
+
+def filter_labels(app):
+    c = app.toolbar
+    return [c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text"
+            and any(tag.startswith("provider_") for tag in c.gettags(i))]
+
+
+def test_the_filter_names_where_accounts_are_used(make_app):
+    app = ag_app(make_app)
+    assert filter_labels(app) == ["All", "VSCode", "Antigravity"]
+    card = app.rows[app.ag_shown[0].key]
+    texts = " ".join(card.itemcget(i, "text") for i in card.find_all() if card.type(i) == "text")
+    assert "GEMINI" in texts and "ANTIGRAVITY" not in texts
+
+
+def test_an_old_antigravity_filter_setting_becomes_gemini():
+    import app_settings as cfg
+    assert cfg.from_dict({"provider": "antigravity"}).provider == "gemini"
+    assert cfg.from_dict({"provider": "nonsense"}).provider == "all"
+
+
+def test_add_account_asks_claude_or_gemini(make_app, monkeypatch):
+    app = ag_app(make_app)
+    started = []
+    monkeypatch.setattr(ag, "start_login", lambda: started.append("am login") or FakeProc())
+    app._ask_add_account()
+    (dialog,) = base.dialogs(app)
+    texts = " ".join(dialog.canvas.itemcget(i, "text") for i in dialog.canvas.find_all()
+                     if dialog.canvas.type(i) == "text")
+    assert "Claude account" in texts and "Gemini account" in texts
+    dialog._other(app._ask_add_gemini)                   # the "Gemini account" button
+    (gemini,) = base.dialogs(app)
+    gemini._confirm()
+    assert started == ["am login"] and app.login_proc is not None
+    base.close_dialogs(app)
+
+
+def test_add_account_goes_straight_to_the_kind_the_filter_shows(make_app, monkeypatch):
+    app = ag_app(make_app)
+    app._set_provider("gemini")
+    app._ask_add_account()
+    (dialog,) = base.dialogs(app)
+    assert dialog.title() == "Add a Gemini account" or "Gemini" in " ".join(
+        dialog.canvas.itemcget(i, "text") for i in dialog.canvas.find_all() if dialog.canvas.type(i) == "text")
+    base.close_dialogs(app)
+
+
+def test_without_the_manager_add_account_is_claude_only(make_app):
+    app = make_app()
+    app._ask_add_account()
+    (dialog,) = base.dialogs(app)
+    texts = " ".join(dialog.canvas.itemcget(i, "text") for i in dialog.canvas.find_all()
+                     if dialog.canvas.type(i) == "text")
+    assert "Add a Claude account" in texts and "Gemini" not in texts
+    base.close_dialogs(app)
+
+
+def test_gemini_sign_in_without_the_manager_says_so():
+    with pytest.raises(AmError, match="not installed"):
+        ag.start_login()
+
+
+class FakeProc:
+    returncode = 0
+
+    def poll(self):
+        return 0
+
+
+# ---------- remove, icons, order ----------
+
+def test_delete_names_the_account_id():
+    calls = []
+    (a,) = ag.parse_accounts(json.dumps([raw_account()]))
+    ag.delete(a, run=lambda args: calls.append(args))
+    assert calls == [["delete", "id-design"]]
+    flag_like = ag.parse_accounts(json.dumps([raw_account("x", ident="-all")]))[0]
+    with pytest.raises(AmError):
+        ag.delete(flag_like, run=lambda args: calls.append(args))
+    assert len(calls) == 1
+
+
+def menu_labels(app):
+    import ui_widgets
+    menus = [w for w in app.root.winfo_children() if isinstance(w, ui_widgets.PopupMenu)]
+    return [item.text for item in menus[-1].items], menus[-1]
+
+
+def test_card_menu_has_add_and_remove_and_remove_asks_first(make_app, monkeypatch):
+    removed = []
+    monkeypatch.setattr(ag, "delete", lambda acct: removed.append(acct.id))
+    app = ag_app(make_app)
+    research = app.antigravity.by_email("research@example.com")
+    app._open_ag_menu(research, 100, 100)
+    labels, menu = menu_labels(app)
+    assert labels == ["Switch to this account", "Add a Gemini account…", "Copy switch command", "Copy email",
+                      "Remove account…"]
+    menu.destroy()
+    app._ask_remove_gemini(research)
+    (dialog,) = base.dialogs(app)
+    assert removed == []                                 # nothing is removed before the user confirms
+    dialog._confirm()
+    base_pump(app, lambda: removed)
+    assert removed == ["id-research"]
+
+
+def test_the_account_in_use_has_no_switch_in_its_menu(make_app):
+    app = ag_app(make_app)
+    app.apply_setting("ag_target", "app")
+    app._open_ag_menu(app.antigravity.by_email("design@example.com"), 100, 100)
+    labels, menu = menu_labels(app)
+    assert "Switch to this account" not in labels and "Remove account…" in labels
+    menu.destroy()
+
+
+def test_both_accounts_in_use_lead_the_all_list(make_app):
+    app = ag_app(make_app, view="all")
+    cells = app._cells()
+    design = app.antigravity.by_email("design@example.com")
+    claude_in_use = app.rows[app.shown[0].number]
+    assert app.shown[0].active and cells[0] is claude_in_use and cells[1] is app.rows[design.key]
+
+
+def test_gemini_plans_have_their_own_colours_and_sparkle():
+    import ui_plan
+    import ui_theme as theme
+    assert ui_plan.plan_glyph("gemini_pro") is None
+    assert theme.plan_colors("gemini_pro") != theme.plan_colors("pro")
+    assert theme.plan_colors("gemini_ultra") != theme.plan_colors("ultra")
+    img = ui_plan.render_sparkle(24, theme.GEMINI_GRADIENTS["gemini_pro"])
+    assert img.getpixel((12, 12))[3] == 255 and img.getpixel((1, 1))[3] == 0    # filled centre, clear corner
+
+
+def test_avatar_marks_render():
+    import ui_logos
+    mark = ui_logos.render_claude_mark(40)
+    assert mark.getpixel((20, 20))[3] == 255 and mark.getpixel((0, 0))[3] == 0
+
+
+# ---------- best next ----------
+
+def test_best_next_is_the_other_usable_account_with_most_room():
+    state = state_of(raw_account("design", five_left=0.9),            # in use: never recommended
+                     raw_account("research", five_left=0.3),
+                     raw_account("alpha", five_left=0.7),
+                     raw_account("blocked", five_left=1.0, disabled=True))
+    assert ag.recommend(state, NOW).name == "Alpha"
+
+
+def test_no_best_next_without_room_or_quota_data():
+    full = raw_account("research", five_left=0.0)
+    unknown = raw_account("alpha")
+    del unknown["quota"]
+    assert ag.recommend(state_of(raw_account("design"), full, unknown), NOW) is None
+
+
+def test_best_next_shows_in_the_summary_and_on_the_card(make_app, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ag, "switch", lambda acct, target: calls.append(acct.id))
+    app = ag_app(make_app, state=state_of(raw_account("design"), raw_account("research", five_left=0.95),
+                                          raw_account("alpha", five_left=0.3)))
+    text = summary_text(app)
+    assert "BEST NEXT Alpha" in text                     # research is used by the CLI
+    research = app.antigravity.by_email("research@example.com")
+    assert research.active                              # the CLI uses it: not recommended
+    app_only = (Host("app", "Antigravity App", "design@example.com", True, True),)
+    raws = json.dumps([raw_account("design"), raw_account("research", five_left=0.95)])
+    app.antigravity = AgState(ag.with_hosts(ag.parse_accounts(raws), app_only), app_only, NOW)
+    app._render()
+    text = summary_text(app)
+    assert "BEST NEXT Research" in text
+    research = app.antigravity.by_email("research@example.com")
+    card = app.rows[research.key]
+    assert card.view.recommended and not app.rows[app.antigravity.in_use().key].view.recommended
+    texts = " ".join(card.itemcget(i, "text") for i in card.find_all() if card.type(i) == "text")
+    assert "BEST NEXT" in texts
+    items = app.summary.find_withtag("agbest")
+    x1, y1, x2, y2 = app.summary.bbox(items[-1])
+    app._ask_ag_switch(research)                          # what clicking BEST NEXT runs
+    base_pump(app, lambda: calls)
+    assert calls == ["id-research"] and x2 > x1 and y2 > y1

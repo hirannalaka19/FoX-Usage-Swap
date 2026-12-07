@@ -31,6 +31,8 @@ DARK = {
     "CYAN": "#3fd5f0", "CYAN_SOFT": "#0d2830",
     "GOLD": "#f5c451", "GOLD_SOFT": "#2d250f",
     "PINK": "#f0457a", "PINK_SOFT": "#301320",
+    "GEMINI_BLUE": "#7cacf8", "GEMINI_BLUE_SOFT": "#14233d",
+    "GEMINI_VIOLET": "#c69af5", "GEMINI_VIOLET_SOFT": "#2a1b3d",
     "SIDEBAR": "#0f1113", "SIDEBAR_HI": "#1d2126",
     "HI_BG": "#f6f7f9", "HI_TEXT": "#1b222b", "HI_MUTED": "#7a8594", "HI_TRACK": "#e3e7ec",
     "BRAND_SOLID": "#d65a12", "BRAND_SOLID_HOVER": "#ee6a1c",
@@ -52,6 +54,8 @@ LIGHT = {
     "CYAN": "#0b7f96", "CYAN_SOFT": "#d6f2f7",
     "GOLD": "#9a6d06", "GOLD_SOFT": "#faeecb",
     "PINK": "#d4275f", "PINK_SOFT": "#fde0ea",
+    "GEMINI_BLUE": "#1b66d2", "GEMINI_BLUE_SOFT": "#dde9fc",
+    "GEMINI_VIOLET": "#8a3fc9", "GEMINI_VIOLET_SOFT": "#f1e4fb",
     "SIDEBAR": "#e2e7ee", "SIDEBAR_HI": "#cfd8e3",
     "HI_BG": "#202731", "HI_TEXT": "#f1f3f6", "HI_MUTED": "#a5adba", "HI_TRACK": "#343e4b",
     "BRAND_SOLID": "#e8590c", "BRAND_SOLID_HOVER": "#cf4d07",
@@ -68,6 +72,14 @@ PLAN_TOKENS = {
     "pro": ("BLUE", "BLUE_SOFT"), "max": ("GOLD", "GOLD_SOFT"), "ultra": ("VIOLET", "VIOLET_SOFT"),
     "lapsed": ("RED", "RED_SOFT"), "team": ("GREEN", "GREEN_SOFT"),
     "enterprise": ("CYAN", "CYAN_SOFT"), "free": ("MUTED", "SURFACE_3"), "other": ("MUTED", "SURFACE_3"),
+    # Gemini plans (Google AI): Pro in Gemini blue, Ultra in Gemini violet
+    "gemini_free": ("MUTED", "SURFACE_3"), "gemini_pro": ("GEMINI_BLUE", "GEMINI_BLUE_SOFT"),
+    "gemini_ultra": ("GEMINI_VIOLET", "GEMINI_VIOLET_SOFT"), "gemini_other": ("MUTED", "SURFACE_3"),
+}
+# The Gemini sparkle is filled with Gemini's gradient: blue, violet, rose.
+GEMINI_GRADIENTS = {
+    "gemini_pro": ("#4796e3", "#9177c7"), "gemini_ultra": ("#9177c7", "#ca6673"),
+    "gemini": ("#4796e3", "#9177c7", "#ca6673"),
 }
 
 WARN_PCT = 70.0
