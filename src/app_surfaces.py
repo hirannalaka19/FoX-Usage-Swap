@@ -2,18 +2,21 @@
 
 The tray icon, the progress bar on the taskbar button, the floating bubble
 and the account strip on the second monitor. All of them follow the account
-Claude Code is using and are refreshed together after every render.
+Claude Code is using and are refreshed together after every render. The strip
+and the tray tooltip also show the Gemini account Antigravity is using.
 """
 
 from __future__ import annotations
 
 import tkinter as tk
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import auto_rule
 import system_integration as sysint
 import ui_icons as icons
 import ui_theme as t
+from antigravity_data import AgState
 from cswap_data import effective_pct, recommend
 from tray import TrayAccount, TrayState
 from ui_bubble import Bubble, BubbleView
@@ -22,6 +25,33 @@ from ui_widgets import MenuItem, PopupMenu
 
 GAUGE_LABELS = {"five_hour": "5h", "seven_day": "7d"}
 MAX_STRIP_PARTS = 3                  # limits shown on the taskbar: 5-hour, 7-day and one model
+
+
+def gemini_strip_view(state: AgState | None, now: datetime) -> StripView | None:
+    """The Gemini account Antigravity is using, for the strip; None when no Antigravity program is signed in."""
+    host = state.current_host() if state is not None else None
+    if host is None or not host.email:
+        return None
+    acct = state.in_use()
+    if acct is None:
+        return StripView(host.email, None, (), "not in Antigravity Manager", kind="gemini")
+    plan = acct.plan.label if acct.plan is not None else ""
+    if acct.blocked:
+        return StripView(acct.name, None, (), "blocked", plan, kind="gemini")
+    if not acct.windows:
+        return StripView(acct.name, None, (), "usage not readable", plan, kind="gemini")
+    used = [effective_pct(w, now) for w in acct.windows]
+    parts = tuple(Part(GAUGE_LABELS.get(w.kind, w.label), f"{pct:.0f}%", t.usage_status(pct))
+                  for w, pct in zip(acct.windows[:MAX_STRIP_PARTS], used))
+    return StripView(acct.name, float(round(max(used))), parts, "", plan, kind="gemini")
+
+
+def gemini_tooltip(view: StripView | None) -> str:
+    """One tooltip line for the Gemini account in use; empty when there is none."""
+    if view is None:
+        return ""
+    detail = view.note or " · ".join(f"{p.label} {p.value}" for p in view.parts)
+    return f"\nGemini: {view.name}" + (f" · {detail}" if detail else "")
 
 
 class SurfacesMixin:
@@ -75,7 +105,11 @@ class SurfacesMixin:
 
     # ----- tray -----
     def _tray_status(self, now: datetime) -> tuple[str, str]:
-        """(tooltip, status dot) for the account Claude Code is using."""
+        """(tooltip, status dot) for the account Claude Code is using, then the Gemini one."""
+        tooltip, status = self._claude_tray_status(now)
+        return tooltip + gemini_tooltip(gemini_strip_view(self.antigravity, now)), status
+
+    def _claude_tray_status(self, now: datetime) -> tuple[str, str]:
         active = self._active_account()
         if active is None:
             return t.APP_NAME, "idle"
@@ -177,6 +211,12 @@ class SurfacesMixin:
         self._save_settings()
 
     def _strip_view(self, now: datetime) -> StripView:
+        """The Claude account in use, followed by the Gemini one when Antigravity is signed in."""
+        view = self._claude_strip_view(now)
+        gemini = gemini_strip_view(self.antigravity, now)
+        return view if gemini is None else replace(view, others=(gemini,))
+
+    def _claude_strip_view(self, now: datetime) -> StripView:
         active = self._active_account()
         if active is None:
             return StripView(t.APP_NAME, None, (), "no account in use")

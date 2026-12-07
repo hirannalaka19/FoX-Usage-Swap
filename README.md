@@ -100,7 +100,7 @@ to it for you. It is a friendly front end for [cswap](https://pypi.org/project/c
 </table>
 
 <p align="center">
-  <img src="docs/img/taskbar-strip.png" alt="The account strip: name, plan and limits of the account in use" height="44">
+  <img src="docs/img/taskbar-strip.png" alt="The account strip: the Claude and Gemini accounts in use, with their plans and limits" height="44">
   <br>
   <sub>The account strip, shown while the window is in the tray</sub>
 </p>

@@ -110,7 +110,11 @@ def sparkle_colors(kind: str, color: str) -> tuple[str, ...]:
 
 def draw_sparkle(canvas: tk.Canvas, ui: t.Ui, x: float, cy: float, size: float, kind: str = "gemini",
                  color: str | None = None, tags: tuple[str, ...] = ()) -> float:
-    """The Gemini sparkle with its left edge at x, centred on cy. Returns the width it took."""
+    """The Gemini logo with its left edge at x, centred on cy. Returns the width it took.
+    (`kind` and `color` only matter for the drawn stand-in, when gemini.png is missing.)"""
+    from ui_logos import draw_logo, logo_source       # late import: ui_logos falls back to this module
+    if logo_source("gemini") is not None:
+        return draw_logo(canvas, ui, x, cy, "gemini", size, tags=tags)
     width = size * ui.s
     colors = sparkle_colors(kind, color or t.color("MUTED"))
     put(canvas, x, cy - width / 2, sparkle_icon(ui.shapes, width, colors), tags=tags)
