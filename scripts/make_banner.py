@@ -26,7 +26,7 @@ CHIP_BG = (28, 31, 36)
 CHIP_EDGE = (44, 48, 55)
 WINDOW_RADIUS = 10          # Windows 11 window corners, in screenshot pixels
 TAGLINE = "Every Claude Code account's limits at a glance. Switch in one click."
-CHIPS = ("5-hour, 7-day and model limits", "Auto-switch", "Antigravity too", "Windows 10 & 11")
+CHIPS = ("5-hour, 7-day and model limits", "Auto-switch", "Gemini accounts too", "Windows 10 & 11")
 
 
 def font(name: str, size: int) -> ImageFont.FreeTypeFont:

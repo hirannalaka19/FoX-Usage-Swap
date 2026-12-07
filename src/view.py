@@ -30,7 +30,7 @@ def matches_text(query: str, *fields: str) -> bool:
 
 
 def sort_ag(accounts: list[AgAccount], mode: str, now: datetime) -> list[AgAccount]:
-    """Antigravity accounts: the one in use first, then by name, most room left, or as listed."""
+    """Gemini accounts: the one in use first, then by name, most room left, or as listed."""
     def room_left(a: AgAccount) -> float:
         return min((100.0 - effective_pct(w, now) for w in a.windows), default=-1.0)
 

@@ -6,6 +6,7 @@ import ui_icons as icons
 import ui_theme as t
 from cswap_data import Window, effective_pct, format_countdown
 from ui_card import ICON_MORE, ICON_SWITCH, ICON_WARN, RedrawCanvas, in_use, status_pills
+from ui_logos import draw_avatar
 from ui_plan import badge_width, draw_plan_badge
 from ui_shapes import put
 from ui_widgets import canvas_button, hover_bind
@@ -19,13 +20,12 @@ class CompactRow(RedrawCanvas):
     kind = "row"
 
     def draw(self) -> int:
-        s, view, a, f = self.s, self.view, self.acct, self.f
+        s, view = self.s, self.view
         w, h, pad = view.width, int(ROW_HEIGHT * s), 14 * s
         active = in_use(view)
         self.hover_background(w, h, 14 * s, active)
         d = 34 * s
-        put(self, pad, (h - d) / 2, self.shapes.circle(d, t.avatar_color(a.email)), tags=("grip",))
-        self.create_text(pad + d / 2, h / 2, text=t.initials(a.name), fill=t.AVATAR_TEXT, font=f.strong, tags=("grip",))
+        draw_avatar(self, self.ui, pad, (h - d) / 2, d, "claude", tags=("grip",))
         self.bind_grip("grip")
         right = self._draw_buttons(w - pad, h)
         x = pad + d + 11 * s

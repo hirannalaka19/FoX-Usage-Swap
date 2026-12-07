@@ -119,7 +119,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         self.query = ""
         self.columns = 1
         self.cell_count = 1
-        self.rows: dict[int | str, RedrawCanvas] = {}     # Claude: slot number; Antigravity: "ag:<email>"
+        self.rows: dict[int | str, RedrawCanvas] = {}     # Claude: slot number; Gemini: "ag:<email>"
         self.shown: list[Account] = []
         self.layout_key: tuple | None = None
         self.sized_for: int | None = None

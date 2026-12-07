@@ -77,7 +77,7 @@ SHOTS = (
     Shot("all-accounts", view="all"),
     Shot("compact", view="all", settings={"compact": True}),
     Shot("details", settings={"expanded": ["studio@example.com"]}),
-    Shot("antigravity", view="all", settings={"provider": "antigravity", "expanded": ["ag:design@example.com"]}),
+    Shot("antigravity", view="all", settings={"provider": "gemini", "expanded": ["ag:design@example.com"]}),
     Shot("taskbar-strip", window=_strip),
     Shot("settings-auto-switch", window=_settings(SETTINGS_AUTO)),
     Shot("settings-updates", window=_settings(SETTINGS_UPDATES)),

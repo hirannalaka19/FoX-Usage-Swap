@@ -60,8 +60,8 @@ SECTIONS: tuple[tuple[str, tuple[Option, ...]], ...] = (
         Option("view", "Show", "Use the list button to change it any time",
                (("focus", "Account in use"), ("all", "All accounts"))),
         Option("compact", "Compact list", "One slim row per account"),
-        Option("provider", "Accounts to list", "Antigravity needs Antigravity Manager",
-               (("all", "All"), ("claude", "Claude"), ("antigravity", "Antigravity"))),
+        Option("provider", "Accounts to list", "VSCode: Claude · Antigravity: Gemini",
+               (("all", "All"), ("claude", "VSCode"), ("gemini", "Antigravity"))),
     )),
     ("Windows", (
         Option("autostart", "Start with Windows", "Opens hidden in the tray when you sign in"),
@@ -94,7 +94,7 @@ SECTIONS: tuple[tuple[str, tuple[Option, ...]], ...] = (
     )),
     ("Accounts", (
         Option("signin_browser", "Sign in with my default browser", "Off: a link to open in a private window"),
-        Option("ag_target", "Antigravity switch changes", "All: the App, IDE, CLI and plugin",
+        Option("ag_target", "Gemini switch signs in", "Antigravity App, IDE, CLI, or all of them",
                (("all", "All"), ("app", "App"), ("ide", "IDE"), ("cli", "CLI"))),
         Option("backup", "Back up accounts", "Logins in one file. Keep it private.", kind="buttons",
                buttons=(("Restore…", "restore_accounts"), ("Back up…", "backup_accounts"))),

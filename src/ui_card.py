@@ -15,6 +15,7 @@ import ui_icons as icons
 import ui_theme as t
 from cswap_data import Account, Problem, Spend, Window, format_clock, format_countdown, format_moment
 from ui_details import DetailActions, History, draw_details, draw_info_row
+from ui_logos import draw_avatar
 from ui_plan import draw_plan_badge
 from ui_shapes import hold, put
 from ui_widgets import ButtonItems, canvas_button, hover_bind, reset_canvas
@@ -197,9 +198,7 @@ class AccountCard(RedrawCanvas):
     def _draw_header(self, y: float) -> float:
         s, pad, a, f = self.s, self.pad, self.acct, self.f
         d = 40 * s
-        put(self, pad, y, self.shapes.circle(d, t.avatar_color(a.email)), tags=("grip",))
-        self.create_text(pad + d / 2, y + d / 2, text=t.initials(a.name), fill=t.AVATAR_TEXT,
-                         font=f.avatar, tags=("grip",))
+        draw_avatar(self, self.ui, pad, y, d, "claude", tags=("grip",))
         self.bind_grip("grip")
         menu_x = self.w - pad - 30 * s
         canvas_button(self, self.ui, (menu_x, y + 5 * s, self.w - pad, y + 35 * s), tag="menu",

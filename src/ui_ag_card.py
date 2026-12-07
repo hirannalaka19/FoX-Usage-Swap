@@ -1,9 +1,10 @@
-"""Antigravity account card and compact row.
+"""Gemini account card and compact row.
 
-They share the Claude card's look and its ring gauges (5-hour and weekly
-quota), and add what only Antigravity has: the Antigravity programs signed in
-with the account, and the models the account can use. Switching goes through
-Antigravity Manager; there is no rename, re-login or drag to reorder here.
+A Gemini account is a Google account that Antigravity signs in with. The cards
+share the Claude card's look and its ring gauges (5-hour and weekly quota), and
+add the Antigravity programs signed in with the account and the models it can
+use. Switching goes through Antigravity Manager; there is no rename, re-login or
+drag to reorder here.
 """
 
 from __future__ import annotations
@@ -15,15 +16,18 @@ import ui_icons as icons
 import ui_theme as t
 from antigravity_data import AgAccount, Host, Model
 from cswap_data import format_age, format_countdown
-from ui_card import ICON_CHECK, ICON_COPY, ICON_SWITCH, ICON_WARN, AccountCard
+from ui_card import ICON_CHECK, ICON_COPY, ICON_MORE, ICON_SWITCH, ICON_WARN, AccountCard
 from ui_compact import ROW_HEIGHT, CompactRow
 from ui_details import ICON_DOWN, ICON_UP
-from ui_plan import badge_width, draw_plan_badge
+from ui_logos import draw_avatar
+from ui_plan import badge_width, draw_plan_badge, draw_sparkle
 from ui_shapes import put
 from ui_widgets import ButtonItems, canvas_button, hover_bind
 
-BRAND_LABEL = "ANTIGRAVITY"
+BRAND_LABEL = "GEMINI"
 IN_USE = "IN USE"
+BEST = "BEST NEXT"
+SPARKLE = 12                      # logical px of the Gemini sparkle in tags
 MODEL_ROW_H = 24
 
 
@@ -37,6 +41,7 @@ class AgCardView:
     target: str = "all"               # where a switch applies
     command: str = ""
     expanded: bool = False
+    recommended: bool = False         # the Gemini account with the most room, not in use
     auto_pct: None = None             # the shared gauges read it; Antigravity has no auto-switch here
 
 
@@ -82,10 +87,13 @@ class AntigravityCard(AccountCard):
     def _draw_header(self, y: float) -> float:
         s, pad, a, f = self.s, self.pad, self.acct, self.f
         d = 40 * s
-        put(self, pad, y, self.shapes.circle(d, t.avatar_color(a.email)))
-        self.create_text(pad + d / 2, y + d / 2, text=t.initials(a.name), fill=t.AVATAR_TEXT, font=f.avatar)
+        draw_avatar(self, self.ui, pad, y, d, "gemini")
         x = pad + d + 12 * s
-        right = self._draw_tags(self.w - pad, y, x + 120 * s)
+        menu_x = self.w - pad - 30 * s
+        canvas_button(self, self.ui, (menu_x, y + 5 * s, self.w - pad, y + 35 * s), tag="menu",
+                      icon=ICON_MORE, fg=t.MUTED, bg=t.SURFACE, hover=t.SURFACE_3, tip="More actions",
+                      command=lambda: self.open_menu(self.w - pad - 180 * s, 56 * s))
+        right = self._draw_tags(menu_x - 6 * s, y, x + 120 * s)
         name = t.ellipsize(f.name, a.name, right - x - 8 * s)
         self.create_text(x, y + 11 * s, text=name, anchor="w", fill=t.TEXT, font=f.name)
         cy, ex = y + 30 * s, x
@@ -96,9 +104,11 @@ class AntigravityCard(AccountCard):
         return y + d + 16 * s
 
     def _draw_tags(self, right: float, y: float, keep_left: float) -> float:
-        """'IN USE' (when signed in somewhere) and 'ANTIGRAVITY', from the right edge."""
+        """'IN USE' (when signed in somewhere) and 'GEMINI', from the right edge."""
         s, f = self.s, self.f
-        tags = [(BRAND_LABEL, t.VIOLET, t.VIOLET_SOFT, icons.CHIP, "Antigravity account")]
+        tags = [(BRAND_LABEL, t.GEMINI_BLUE, t.GEMINI_BLUE_SOFT, None, "Gemini account, used by Antigravity")]
+        if self.view.recommended:
+            tags.insert(0, (BEST, t.GREEN, t.GREEN_SOFT, icons.ARROW_UP, "Has the most room left"))
         if self.view.hosts:
             tags.insert(0, (IN_USE, t.BRAND, t.BRAND_SOFT, ICON_CHECK, f"{uses(self.view.hosts)} it"))
         for i, (text, fg, bg, icon, tip) in enumerate(tags):
@@ -108,7 +118,10 @@ class AntigravityCard(AccountCard):
             tag = f"agtag{i}"
             put(self, right - pw, y + 2 * s, self.shapes.rounded(pw, 20 * s, 10 * s, bg), tags=(tag,))
             icon_x = right - pw / 2 if icon_only else right - pw + 14 * s
-            self.create_text(icon_x, y + 12 * s, text=icon, fill=fg, font=f.icon_small, tags=(tag,))
+            if icon is None:
+                draw_sparkle(self, self.ui, icon_x - SPARKLE * s / 2, y + 12 * s, SPARKLE, tags=(tag,))
+            else:
+                self.create_text(icon_x, y + 12 * s, text=icon, fill=fg, font=f.icon_small, tags=(tag,))
             if not icon_only:
                 self.create_text(right - pw + 23 * s, y + 12 * s, text=text, anchor="w", fill=fg, font=f.tiny,
                                  tags=(tag,))
@@ -210,7 +223,7 @@ class AntigravityCard(AccountCard):
             self._status_bar(y, h, "Fix it in Antigravity Manager first", t.MUTED, t.SURFACE_2, None)
         else:
             canvas_button(self, self.ui, (pad, y, self.w - pad, y + h), tag="switch",
-                          label="Switch Antigravity to this account", icon=ICON_SWITCH, fg=t.ON_SOLID,
+                          label="Switch to this account", icon=ICON_SWITCH, fg=t.ON_SOLID,
                           bg=t.BRAND_SOLID, hover=t.BRAND_SOLID_HOVER, radius=10 * s,
                           command=lambda: self.actions.switch(a))
         return y + h
@@ -226,13 +239,17 @@ class AntigravityRow(CompactRow):
     kind = "ag_row"
 
     def draw(self) -> int:
-        s, view, a, f = self.s, self.view, self.acct, self.f
+        s, view = self.s, self.view
         w, h, pad = view.width, int(ROW_HEIGHT * s), 14 * s
         self.hover_background(w, h, 14 * s, bool(view.hosts))
         d = 34 * s
-        put(self, pad, (h - d) / 2, self.shapes.circle(d, t.avatar_color(a.email)))
-        self.create_text(pad + d / 2, h / 2, text=t.initials(a.name), fill=t.AVATAR_TEXT, font=f.strong)
-        right = self._draw_switch(w - pad, h)
+        draw_avatar(self, self.ui, pad, (h - d) / 2, d, "gemini")
+        size = 30 * s
+        y1 = (h - size) / 2
+        canvas_button(self, self.ui, (w - pad - size, y1, w - pad, y1 + size), tag="menu", icon=ICON_MORE,
+                      fg=t.MUTED, bg=t.SURFACE, hover=t.SURFACE_3, tip="More actions",
+                      command=lambda: self.open_menu(view.width - 196 * s, h - 6 * s))
+        right = self._draw_switch(w - pad - size - 4 * s, h)
         x = pad + d + 11 * s
         self._draw_ag_title(x, right, 21 * s)
         self._draw_meters(x, right, 45 * s)
@@ -251,18 +268,23 @@ class AntigravityRow(CompactRow):
 
     def _draw_ag_title(self, x: float, right: float, cy: float) -> None:
         s, f, a, view = self.s, self.f, self.acct, self.view
-        text, fg, bg = (IN_USE, t.BRAND, t.BRAND_SOFT) if view.hosts else ("AG", t.VIOLET, t.VIOLET_SOFT)
+        text, fg, bg = ((IN_USE, t.BRAND, t.BRAND_SOFT) if view.hosts
+                        else (BEST, t.GREEN, t.GREEN_SOFT) if view.recommended
+                        else (BRAND_LABEL, t.GEMINI_BLUE, t.GEMINI_BLUE_SOFT))
         chip_w = f.tiny.measure(text) + 25 * s
         plan_w = badge_width(self.ui, a.plan) + 5 * s if a.plan else 0
         name = t.ellipsize(f.strong, a.name, max(40 * s, right - x - chip_w - plan_w - 5 * s))
         self.create_text(x, cy, text=name, anchor="w", fill=t.TEXT, font=f.strong, tags=("name",))
-        tip = f"{a.email} · {uses(view.hosts)} it" if view.hosts else f"{a.email} · Antigravity"
+        tip = f"{a.email} · {uses(view.hosts)} it" if view.hosts else f"{a.email} · Gemini account"
         hover_bind(self, "name", tip=tip, cursor="arrow")
         cx = x + f.strong.measure(name) + 7 * s
         if cx + chip_w <= right:
             put(self, cx, cy - 8 * s, self.shapes.rounded(chip_w, 16 * s, 5 * s, bg))
-            self.create_text(cx + 11 * s, cy, text=ICON_CHECK if view.hosts else icons.CHIP, fill=fg,
-                             font=f.icon_small)
+            if view.hosts or view.recommended:
+                self.create_text(cx + 11 * s, cy, text=ICON_CHECK if view.hosts else icons.ARROW_UP, fill=fg,
+                                 font=f.icon_small)
+            else:
+                draw_sparkle(self, self.ui, cx + 5 * s, cy, 11)
             self.create_text(cx + 19 * s, cy, text=text, anchor="w", fill=fg, font=f.tiny)
             cx += chip_w + 5 * s
         if a.plan and cx + badge_width(self.ui, a.plan) <= right:
