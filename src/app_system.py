@@ -76,6 +76,14 @@ class SystemMixin:
         self.tooltips.hide()
         self._stop_surfaces()
         self._cancel_timers()
+        if self.services.leave is not None:
+            # The real app ends the process here instead of tearing Tk down: destroying every window,
+            # font and image while worker threads are still around can make Tcl abort with a
+            # "Fatal Error" box ("alloc: invalid block"). Everything is saved by now.
+            self.root.withdraw()
+            self.root.update_idletasks()
+            self.services.leave()
+            return
         self.root.destroy()
 
     def _cancel_timers(self) -> None:

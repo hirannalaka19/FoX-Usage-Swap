@@ -49,6 +49,74 @@ def test_fetch_quota_builds_a_record_the_parser_understands():
     assert acct.windows[0].pct == 75.0
 
 
+def recording_poster(responses, sent):
+    """fake_poster that also records (method, payload) for each call."""
+    answer = fake_poster(responses)
+    def poster(url, token, payload):
+        sent.append((url.rsplit(":", 1)[-1], payload))
+        return answer(url, token, payload)
+    return poster
+
+
+QUOTA_ANSWERS = {
+    "retrieveUserQuotaSummary": (200, {"groups": []}),
+    "fetchAvailableModels": (200, {"models": {}}),
+}
+
+
+def test_quota_and_models_are_asked_for_the_accounts_project():
+    # Without the project Google answers with an empty default quota (0% used, resets 5h / 7d
+    # from now), which is how every Gemini account came to show 0%.
+    sent = []
+    answers = {**QUOTA_ANSWERS, "loadCodeAssist": (200, {"paidTier": {"id": "g1-pro-tier"},
+                                                       "cloudaicompanionProject": "proj-from-google"})}
+    gemini_api.fetch_quota("access", recording_poster(answers, sent), project="proj-stored")
+    payloads = dict(sent)
+    assert payloads["retrieveUserQuotaSummary"] == {"project": "proj-from-google"}
+    assert payloads["fetchAvailableModels"] == {"project": "proj-from-google"}
+
+
+def test_the_stored_project_is_used_when_google_names_none():
+    sent = []
+    answers = {**QUOTA_ANSWERS, "loadCodeAssist": (200, {"cloudaicompanionProject": {"id": ""}})}
+    gemini_api.fetch_quota("access", recording_poster(answers, sent), project="proj-stored")
+    assert dict(sent)["retrieveUserQuotaSummary"] == {"project": "proj-stored"}
+    sent.clear()
+    answers = {**QUOTA_ANSWERS, "loadCodeAssist": (200, {"cloudaicompanionProject": {"id": "proj-obj"}})}
+    gemini_api.fetch_quota("access", recording_poster(answers, sent))
+    assert dict(sent)["fetchAvailableModels"] == {"project": "proj-obj"}
+
+
+def test_refresh_quota_passes_the_logins_project():
+    import antigravity_data as ag
+    seen = []
+    ag.refresh_quota({"email": "a@b.com"}, candidates=lambda r: [{"refresh_token": "r", "project_id": "p-1"}],
+                     adopt=lambda e, t: None, refresh_token=lambda token: ("access", 3600),
+                     fetch=lambda access, project=None: seen.append((access, project)) or {})
+    assert seen == [("access", "p-1")]
+
+
+def test_quota_is_read_from_the_host_antigravity_uses_first():
+    # Antigravity sends its requests (and so counts its usage) on the daily host; the production
+    # host reports an untouched quota for the same account, which showed every account at 0%.
+    hosts = []
+    def poster(url, token, payload):
+        hosts.append(url.split("/v1internal")[0])
+        return gemini_api.Response(200, "{}")
+    gemini_api.fetch_quota("access", poster)
+    assert set(hosts) == {"https://daily-cloudcode-pa.googleapis.com"}
+
+
+def test_the_other_host_is_asked_when_the_daily_one_is_busy():
+    hosts = []
+    def poster(url, token, payload):
+        host = url.split("/v1internal")[0]
+        hosts.append(host)
+        return gemini_api.Response(503 if "daily" in host else 200, "{}")
+    gemini_api.fetch_quota("access", poster)
+    assert hosts[:2] == ["https://daily-cloudcode-pa.googleapis.com", "https://cloudcode-pa.googleapis.com"]
+
+
 def test_free_and_ultra_tiers_are_recognised():
     def tier_of(load_body):
         poster = fake_poster({"loadCodeAssist": (200, load_body),
@@ -179,7 +247,7 @@ def test_refresh_quota_falls_back_to_a_login_that_works_and_keeps_it():
     record = {"email": "a@b.com", "token": {"refresh_token": "dead"}}
     quota = ag.refresh_quota(record, candidates=lambda r: [{"refresh_token": "dead"}, {"refresh_token": "good"}],
                              adopt=lambda email, token: adopted.append((email, token["refresh_token"])),
-                             refresh_token=refresh_token, fetch=lambda access: {"for": access})
+                             refresh_token=refresh_token, fetch=lambda access, project=None: {"for": access})
     assert quota == {"for": "access-good"} and asked == ["dead", "good"]
     assert adopted == [("a@b.com", "good")]
 
@@ -189,7 +257,7 @@ def test_refresh_quota_does_not_adopt_the_login_it_already_has():
     adopted = []
     quota = ag.refresh_quota({"email": "a@b.com", "token": {"refresh_token": "ok"}},
                              candidates=lambda r: [{"refresh_token": "ok"}], adopt=lambda e, t: adopted.append(e),
-                             refresh_token=lambda token: ("access", 3600), fetch=lambda access: {"ok": True})
+                             refresh_token=lambda token: ("access", 3600), fetch=lambda access, project=None: {"ok": True})
     assert quota == {"ok": True} and adopted == []
 
 
@@ -201,7 +269,7 @@ def test_refresh_quota_raises_the_last_reason_when_no_login_works():
 
     with pytest.raises(gemini_api.GeminiApiError, match=r"refused \(b\)"):
         ag.refresh_quota({"email": "a@b.com"}, candidates=lambda r: [{"refresh_token": "a"}, {"refresh_token": "b"}],
-                         adopt=lambda e, t: None, refresh_token=refused, fetch=lambda access: {})
+                         adopt=lambda e, t: None, refresh_token=refused, fetch=lambda access, project=None: {})
     assert ag.refresh_quota({"email": "a@b.com"}, candidates=lambda r: [], adopt=lambda e, t: None) is None
 
 

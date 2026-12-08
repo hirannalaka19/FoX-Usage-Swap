@@ -35,7 +35,9 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 
 # Egress identity Google's Cloud Code API expects (must contain "antigravity").
 USER_AGENT = "antigravity/hub/2.34.0 (aidev_client; os_type=windows; arch=amd64; cl=1026637980)"
-API_HOSTS = ("https://cloudcode-pa.googleapis.com", "https://daily-cloudcode-pa.googleapis.com")
+# Antigravity itself talks to the daily host, and usage is counted there: the production host
+# reports an untouched quota (0% used) for the same account. So ask daily first.
+API_HOSTS = ("https://daily-cloudcode-pa.googleapis.com", "https://cloudcode-pa.googleapis.com")
 HTTP_TIMEOUT_S = 20
 TOKEN_SKEW_S = 300               # refresh a little before the token actually expires
 
@@ -92,7 +94,7 @@ def refresh_access_token(refresh_token: str, poster_form=None) -> tuple[str, int
 
 
 def _call(method: str, token: str, payload: dict, poster: Poster) -> Response:
-    """POST to a v1internal method, trying the production host then the daily fallback."""
+    """POST to a v1internal method, trying the daily host (Antigravity's own) then production."""
     last: GeminiApiError | None = None
     for host in API_HOSTS:
         try:
@@ -158,13 +160,27 @@ def _groups(summary: object) -> list[dict]:
     return out
 
 
-def fetch_quota(access_token: str, poster: Poster = post_json) -> dict:
-    """The live quota as a `quota` record (tier, windows, models). Raises GeminiApiError on hard failure."""
+def project_of(load_code_assist: object) -> str | None:
+    """The account's Cloud Code project from a loadCodeAssist answer (a string or {"id": ...})."""
+    project = load_code_assist.get("cloudaicompanionProject") if isinstance(load_code_assist, dict) else None
+    if isinstance(project, dict):
+        project = project.get("id")
+    return project if isinstance(project, str) and project else None
+
+
+def fetch_quota(access_token: str, poster: Poster = post_json, project: str | None = None) -> dict:
+    """The live quota as a `quota` record (tier, windows, models). Raises GeminiApiError on hard failure.
+
+    The quota and model calls must name the account's project (the one loadCodeAssist reports, else
+    the one stored with the login): without it Google answers with an empty default quota, 0% used
+    and resetting 5 hours and 7 days from now, whatever the account has really used."""
     load = _call("loadCodeAssist", access_token, {"metadata": {"ideType": "ANTIGRAVITY"}}, poster)
     forbidden = load.status == 403
     tier, raw_tier = _tier(load.json())
-    summary = _call("retrieveUserQuotaSummary", access_token, {}, poster)
-    models = _call("fetchAvailableModels", access_token, {}, poster)
+    project = project_of(load.json()) or project
+    payload = {"project": project} if project else {}
+    summary = _call("retrieveUserQuotaSummary", access_token, payload, poster)
+    models = _call("fetchAvailableModels", access_token, payload, poster)
     forbidden = forbidden or summary.status == 403 or models.status == 403
     return {
         "subscription_tier": tier, "raw_tier": raw_tier, "is_forbidden": forbidden,
