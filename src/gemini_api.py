@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -83,7 +84,9 @@ def refresh_access_token(refresh_token: str, poster_form=None) -> tuple[str, int
     resp = (poster_form or (lambda: _post(TOKEN_URL, headers, form)))()
     data = resp.json()
     if resp.status != 200 or not isinstance(data, dict) or "access_token" not in data:
-        raise GeminiApiError("Google would not refresh this account's login (sign in again in Antigravity).")
+        reason = data.get("error") if isinstance(data, dict) else None
+        why = f" ({reason})" if isinstance(reason, str) and re.fullmatch(r"[a-z_]{1,40}", reason) else ""
+        raise GeminiApiError(f"Google would not refresh this account's login{why}; sign in again in Antigravity.")
     expires = data.get("expires_in")
     return data["access_token"], int(expires) if isinstance(expires, (int, float)) else 3600
 

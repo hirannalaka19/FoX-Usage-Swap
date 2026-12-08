@@ -21,6 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
+import error_log
 import gemini_api
 import gemini_store
 from cswap_data import Plan, Window, effective_pct, parse_time
@@ -312,14 +313,42 @@ def with_hosts(accounts: tuple[AgAccount, ...], hosts: tuple[Host, ...]) -> tupl
     return tuple(replace(acct, hosts=hosts_for(acct)) for acct in accounts)
 
 
-def refresh_quota(record: dict) -> dict | None:
-    """Fetch fresh quota for one stored account from Google. None when it has no saved login."""
-    token = record.get("token") if isinstance(record, dict) else None
-    refresh_token = token.get("refresh_token") if isinstance(token, dict) else None
-    if not isinstance(refresh_token, str) or not refresh_token:
-        return None
-    access, _expires = gemini_api.refresh_access_token(refresh_token)
-    return gemini_api.fetch_quota(access)
+def refresh_quota(record: dict,
+                  candidates: Callable[[dict], list[dict]] | None = None,
+                  adopt: Callable[[str, dict], None] | None = None,
+                  refresh_token: Callable[[str], tuple[str, int]] | None = None,
+                  fetch: Callable[[str], dict] | None = None) -> dict | None:
+    """Fetch fresh quota for one stored account from Google. None when it has no saved login.
+
+    Every login known for the account is tried, the stored one first; when another one is the one
+    Google accepts it becomes the stored login. Raises the last GeminiApiError when none works."""
+    candidates = candidates or gemini_store.login_candidates
+    adopt = adopt or gemini_store.adopt_token
+    refresh_token = refresh_token or gemini_api.refresh_access_token
+    fetch = fetch or gemini_api.fetch_quota
+    logins = candidates(record)
+    last: gemini_api.GeminiApiError | None = None
+    for index, token in enumerate(logins):
+        try:
+            access, _expires = refresh_token(token["refresh_token"])
+        except gemini_api.GeminiApiError as exc:
+            last = exc
+            continue
+        email = record.get("email") if isinstance(record, dict) else None
+        if index > 0 and isinstance(email, str):
+            adopt(email, token)
+        return fetch(access)
+    if last is not None:
+        raise last
+    return None
+
+
+def _masked(email: object) -> str:
+    """'ab…@example.com' for the log: enough to tell accounts apart, not the whole address."""
+    if not isinstance(email, str) or "@" not in email:
+        return "an account"
+    name, domain = email.split("@", 1)
+    return f"{name[:2]}…@{domain}"
 
 
 def _hosts_for(email: str | None, running: bool) -> tuple[Host, ...]:
@@ -369,8 +398,9 @@ class Loader:
             email = record.get("email") if isinstance(record, dict) else None
             try:
                 quota = self.refresh(record)
-            except gemini_api.GeminiApiError:
+            except gemini_api.GeminiApiError as exc:
                 failed += 1
+                error_log.write(f"Gemini quota refresh failed for {_masked(email)}: {exc}")
                 continue
             if quota is not None and isinstance(email, str):
                 record["quota"] = {**quota, "last_updated": int(time.time())}

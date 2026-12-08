@@ -125,3 +125,88 @@ def test_delete_record_drops_only_our_copy():
     _write(gemini_store.accounts_dir() / "a@b.com.json", {"id": "1", "email": "a@b.com", "quota": {}})
     gemini_store.delete_record("a@b.com")
     assert not (gemini_store.accounts_dir() / "a@b.com.json").exists()
+
+
+# ---------- a login that stops working is not allowed to hide one that works ----------
+
+def _sign_in_antigravity(email, refresh):
+    _write(gemini_store.gemini_dir() / "google_accounts.json", {"active": email, "old": []})
+    _write(gemini_store.gemini_dir() / "oauth_creds.json",
+           {"access_token": "a", "refresh_token": refresh, "id_token": "i", "token_type": "Bearer"})
+
+
+def test_the_signed_in_login_never_replaces_a_stored_one():
+    _write(gemini_store.accounts_dir() / "a@b.com.json",
+           {"id": "1", "email": "a@b.com", "token": {"refresh_token": "stored"}, "quota": {}})
+    _sign_in_antigravity("a@b.com", "cli")
+    gemini_store.load_records()
+    gemini_store.load_records()                                      # a second load adds nothing twice
+    rec = gemini_store.record_for("a@b.com")
+    assert rec["token"]["refresh_token"] == "stored"
+    assert [t["refresh_token"] for t in rec["other_logins"]] == ["cli"]
+
+
+def test_login_candidates_try_the_stored_then_the_other_then_the_managers_copy():
+    _write(gemini_store.tools_accounts_dir() / "a.json",
+           {"id": "1", "email": "A@b.com", "token": {"refresh_token": "manager"}, "quota": {}})
+    record = {"email": "a@b.com", "token": {"refresh_token": "stored"},
+              "other_logins": [{"refresh_token": "cli"}, {"refresh_token": "stored"}]}
+    assert [t["refresh_token"] for t in gemini_store.login_candidates(record)] == ["stored", "cli", "manager"]
+    assert gemini_store.login_candidates({"email": "x@b.com"}) == []
+
+
+def test_adopt_token_makes_the_working_login_the_stored_one():
+    _write(gemini_store.accounts_dir() / "a@b.com.json",
+           {"id": "1", "email": "a@b.com", "token": {"refresh_token": "dead", "project_id": "p"},
+            "other_logins": [{"refresh_token": "good"}], "quota": {"subscription_tier": "pro"}})
+    gemini_store.adopt_token("a@b.com", {"refresh_token": "good"})
+    rec = gemini_store.record_for("a@b.com")
+    assert rec["token"] == {"refresh_token": "good", "project_id": "p"}
+    assert [t["refresh_token"] for t in rec["other_logins"]] == ["dead"]
+    assert rec["quota"] == {"subscription_tier": "pro"}
+
+
+def test_refresh_quota_falls_back_to_a_login_that_works_and_keeps_it():
+    import antigravity_data as ag
+    adopted, asked = [], []
+
+    def refresh_token(token):
+        asked.append(token)
+        if token != "good":
+            raise gemini_api.GeminiApiError("Google would not refresh this login (invalid_grant).")
+        return "access-good", 3600
+
+    record = {"email": "a@b.com", "token": {"refresh_token": "dead"}}
+    quota = ag.refresh_quota(record, candidates=lambda r: [{"refresh_token": "dead"}, {"refresh_token": "good"}],
+                             adopt=lambda email, token: adopted.append((email, token["refresh_token"])),
+                             refresh_token=refresh_token, fetch=lambda access: {"for": access})
+    assert quota == {"for": "access-good"} and asked == ["dead", "good"]
+    assert adopted == [("a@b.com", "good")]
+
+
+def test_refresh_quota_does_not_adopt_the_login_it_already_has():
+    import antigravity_data as ag
+    adopted = []
+    quota = ag.refresh_quota({"email": "a@b.com", "token": {"refresh_token": "ok"}},
+                             candidates=lambda r: [{"refresh_token": "ok"}], adopt=lambda e, t: adopted.append(e),
+                             refresh_token=lambda token: ("access", 3600), fetch=lambda access: {"ok": True})
+    assert quota == {"ok": True} and adopted == []
+
+
+def test_refresh_quota_raises_the_last_reason_when_no_login_works():
+    import antigravity_data as ag
+
+    def refused(token):
+        raise gemini_api.GeminiApiError(f"refused ({token[:1]})")
+
+    with pytest.raises(gemini_api.GeminiApiError, match=r"refused \(b\)"):
+        ag.refresh_quota({"email": "a@b.com"}, candidates=lambda r: [{"refresh_token": "a"}, {"refresh_token": "b"}],
+                         adopt=lambda e, t: None, refresh_token=refused, fetch=lambda access: {})
+    assert ag.refresh_quota({"email": "a@b.com"}, candidates=lambda r: [], adopt=lambda e, t: None) is None
+
+
+def test_a_refused_refresh_names_googles_reason_but_not_the_token():
+    resp = gemini_api.Response(400, json.dumps({"error": "invalid_grant", "error_description": "Bad Request"}))
+    with pytest.raises(gemini_api.GeminiApiError) as err:
+        gemini_api.refresh_access_token("secret-refresh", poster_form=lambda: resp)
+    assert "invalid_grant" in str(err.value) and "secret-refresh" not in str(err.value)

@@ -234,6 +234,10 @@ def test_loader_refreshes_quota_at_most_every_few_minutes():
 def test_a_failed_quota_refresh_still_shows_the_saved_quota():
     state = make_loader([account_record("design")], fail=True)()
     assert len(state.accounts) == 1 and "last known" in state.error
+    import error_log
+    logged = error_log.log_path().read_text(encoding="utf-8")
+    assert "Gemini quota refresh failed for de…@example.com: Google is down" in logged
+    assert "design@example.com" not in logged                      # the log keeps only a hint of the email
 
 
 def test_switch_refreshes_the_login_and_writes_it():

@@ -124,11 +124,71 @@ def _merge_active(dest: Path) -> None:
         return
     path = dest / f"{_slug(login['email'])}.json"
     existing = _read_json(path)
-    if isinstance(existing, dict):
-        existing["token"] = {**existing.get("token", {}), **login["token"]}
-        _write_json(path, existing)
-    else:
+    if not isinstance(existing, dict):
         _write_json(path, login)
+        return
+    token = existing.get("token") if isinstance(existing.get("token"), dict) else {}
+    if not _refresh_of(token):
+        existing["token"] = {**token, **login["token"]}
+        _write_json(path, existing)
+        return
+    # Never replace a stored login: the one in ~/.gemini may be refused by Google (it is the agy
+    # CLI's), and overwriting a working login left the account's quota stuck. Keep it to try too.
+    known = {_refresh_of(t) for t in (token, *_other_logins(existing))}
+    if _refresh_of(login["token"]) not in known:
+        existing["other_logins"] = [*_other_logins(existing), login["token"]]
+        _write_json(path, existing)
+
+
+def _refresh_of(token: object) -> str | None:
+    value = token.get("refresh_token") if isinstance(token, dict) else None
+    return value if isinstance(value, str) and value else None
+
+
+def _other_logins(record: dict) -> list[dict]:
+    others = record.get("other_logins")
+    return [t for t in others if _refresh_of(t)] if isinstance(others, list) else []
+
+
+def _manager_login(email: str) -> dict | None:
+    """The login Antigravity Manager kept for this account, if its leftovers are still there."""
+    source = tools_accounts_dir()
+    if not source.is_dir():
+        return None
+    for path in source.glob("*.json"):
+        record = _read_json(path)
+        if _record_email(record) == email.lower():
+            token = record.get("token")
+            return token if _refresh_of(token) else None
+    return None
+
+
+def login_candidates(record: dict) -> list[dict]:
+    """Every login known for an account, the stored one first: the ones to try when refreshing."""
+    email = _record_email(record)
+    stored = record.get("token") if isinstance(record, dict) else None
+    found = [stored, *(_other_logins(record) if isinstance(record, dict) else []),
+             _manager_login(email) if email else None]
+    out: list[dict] = []
+    for token in found:
+        if _refresh_of(token) and _refresh_of(token) not in {_refresh_of(t) for t in out}:
+            out.append(token)
+    return out
+
+
+def adopt_token(email: str, token: dict) -> None:
+    """Make a login that Google accepted the account's stored one; the old one is kept as another."""
+    record = record_for(email)
+    if not isinstance(record, dict) or not _refresh_of(token):
+        return
+    old = record.get("token") if isinstance(record.get("token"), dict) else {}
+    keep = {key: value for key, value in old.items() if key not in TOKEN_KEYS}
+    record["token"] = {**keep, **token}
+    others = [t for t in _other_logins(record) if _refresh_of(t) != _refresh_of(token)]
+    if _refresh_of(old) and _refresh_of(old) != _refresh_of(token):
+        others.append({key: value for key, value in old.items() if key in TOKEN_KEYS})
+    record["other_logins"] = others
+    _write_json(accounts_dir() / f"{_slug(email)}.json", record)
 
 
 def load_records() -> list[dict]:
