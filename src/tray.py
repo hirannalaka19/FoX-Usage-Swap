@@ -43,6 +43,8 @@ class TrayState:
     number: str | None = None      # usage figure drawn on the icon, e.g. "61"
     bubble: bool = False           # floating bubble shown
 
+TRAY_STOP_WAIT_S = 1.0      # how long quitting waits for the tray icon to go
+
 
 def tray_available() -> bool:
     return pystray is not None
@@ -88,6 +90,7 @@ class TrayIcon:
         self.commands = commands
         self.state = TrayState()
         self._icon = None
+        self._thread: threading.Thread | None = None
 
     def start(self) -> bool:
         if pystray is None:
@@ -96,7 +99,8 @@ class TrayIcon:
             "fox_usage_swap", make_icon_image(self.logo_path, "idle"), self.state.tooltip,
             menu=pystray.Menu(self._menu_items),
         )
-        threading.Thread(target=self._icon.run, daemon=True).start()
+        self._thread = threading.Thread(target=self._icon.run, daemon=True)
+        self._thread.start()
         return True
 
     def _send(self, *command: object):
@@ -157,3 +161,6 @@ class TrayIcon:
             except Exception:
                 pass
             self._icon = None
+        if self._thread is not None:
+            self._thread.join(TRAY_STOP_WAIT_S)       # let it take the icon off the taskbar first
+            self._thread = None

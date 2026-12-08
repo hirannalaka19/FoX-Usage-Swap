@@ -421,3 +421,12 @@ def test_reference_cycles_are_collected_on_the_tk_thread(make_app, monkeypatch):
     monkeypatch.setattr(gc, "isenabled", lambda: True)
     app._collect_garbage()
     assert len(threads) == 1                                    # nothing to do while Python collects itself
+
+
+def test_quit_in_the_real_app_ends_the_process_without_tearing_tk_down(make_app):
+    left = []
+    app = make_app(leave=lambda: left.append(app.services.settings_path.exists()))
+    app.quit()
+    assert left == [True]                                          # settings were written before leaving
+    assert app.closing and app.root.winfo_exists() and app.root.state() == "withdrawn"
+    app.root.destroy()                                             # the test cleans up what the process exit would

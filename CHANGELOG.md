@@ -7,6 +7,13 @@ All notable changes to FoX Usage Swap. The format follows
 ## [Unreleased]
 
 ### Fixed
+- Every Gemini account showed 0% used. FoX asked Google's production Cloud Code host, which reports
+  an untouched quota; Antigravity sends its requests to the daily host, where usage is counted.
+  FoX now asks the daily host first (production only when daily is busy), and names the account's
+  project in the quota and model requests as Antigravity does.
+- The "alloc: invalid block" Fatal Error could still appear when quitting. Quitting now saves,
+  stops the tray, hotkey and helper windows and ends the process, without tearing Tk down while
+  background threads are still running.
 - The 5-hour and weekly numbers of the Gemini account Antigravity is signed in with stopped
   updating. FoX replaced that account's working login with the one in `~/.gemini`, which Google
   refused, and kept showing the last numbers without saying why. A stored login is no longer

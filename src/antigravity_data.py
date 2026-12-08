@@ -317,7 +317,7 @@ def refresh_quota(record: dict,
                   candidates: Callable[[dict], list[dict]] | None = None,
                   adopt: Callable[[str, dict], None] | None = None,
                   refresh_token: Callable[[str], tuple[str, int]] | None = None,
-                  fetch: Callable[[str], dict] | None = None) -> dict | None:
+                  fetch: Callable[..., dict] | None = None) -> dict | None:
     """Fetch fresh quota for one stored account from Google. None when it has no saved login.
 
     Every login known for the account is tried, the stored one first; when another one is the one
@@ -337,7 +337,8 @@ def refresh_quota(record: dict,
         email = record.get("email") if isinstance(record, dict) else None
         if index > 0 and isinstance(email, str):
             adopt(email, token)
-        return fetch(access)
+        project = token.get("project_id")
+        return fetch(access, project=project if isinstance(project, str) and project else None)
     if last is not None:
         raise last
     return None

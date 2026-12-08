@@ -83,6 +83,7 @@ class Services:
     tray: bool = True
     system_features: bool = True          # hotkeys, registry, taskbar, Windows notifications
     single_instance: SingleInstance | None = None
+    leave: Callable[[], None] | None = None     # ends the process on quit; None: destroy the window
     start_hidden: bool = False
     versions: Callable[[], str | None] | None = None   # `cswap --version`; None: not read
     app_release: Callable[[], Release | None] | None = None                   # None: no app update checks

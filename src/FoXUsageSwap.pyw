@@ -55,8 +55,16 @@ def uninstall(args: list[str]) -> None:
     installer.message_box(f"{installer.TITLE} was removed.{kept}")
 
 
+def leave_now(instance: SingleInstance) -> None:
+    """End the process at once on quit (see quit() in app_system.py), after letting go of the
+    single-instance lock so the app can be started again right away."""
+    instance.release()
+    os._exit(0)
+
+
 def services(instance: SingleInstance, start_hidden: bool) -> Services:
     return Services(
+        leave=lambda: leave_now(instance),
         load=default_load, load_antigravity=antigravity_data.Loader(),
         single_instance=instance, start_hidden=start_hidden,
         versions=cswap_version.installed_version,
