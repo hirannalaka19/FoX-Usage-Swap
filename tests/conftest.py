@@ -23,6 +23,7 @@ import cswap_actions  # noqa: E402
 import cswap_data  # noqa: E402
 import cswap_tools  # noqa: E402
 import cswap_version  # noqa: E402
+import error_log  # noqa: E402
 import gemini_store  # noqa: E402
 
 CSWAP_USERS = (cswap_data, cswap_actions, cswap_tools, cswap_version)
@@ -46,6 +47,12 @@ def isolate_gemini_store(monkeypatch, tmp_path):
     monkeypatch.setattr(gemini_store, "gemini_dir", lambda: tmp_path / "dot-gemini")
     monkeypatch.setattr(gemini_store, "tools_accounts_dir", lambda: tmp_path / "tools" / "accounts")
     monkeypatch.setattr(gemini_store, "antigravity_running", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def isolate_app_log(monkeypatch, tmp_path):
+    """No test writes to the real app.log; tests that check the log read this one."""
+    monkeypatch.setattr(error_log, "log_path", lambda: tmp_path / "app.log")
 
 
 @pytest.fixture(autouse=True)

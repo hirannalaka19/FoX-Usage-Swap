@@ -6,6 +6,13 @@ All notable changes to FoX Usage Swap. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The 5-hour and weekly numbers of the Gemini account Antigravity is signed in with stopped
+  updating. FoX replaced that account's working login with the one in `~/.gemini`, which Google
+  refused, and kept showing the last numbers without saying why. A stored login is no longer
+  replaced: every login known for an account is tried until Google accepts one, that one is kept,
+  and a failed refresh is written to app.log (with only a hint of the email).
+
 ## [1.3.1] - 2026-12-08
 
 ### Fixed
