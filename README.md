@@ -29,9 +29,6 @@ If you use Claude Code in VSCode or Gemini in Antigravity with more than one acc
 routine: one account hits its 5-hour limit, you check the others one by one, then switch by hand.
 FoX Usage Swap puts every account's limits, Claude and Gemini, in one small window, tells you which
 one has the most room, and moves VSCode or Antigravity to it for you, automatically if you like.
-Claude accounts go through [cswap](https://pypi.org/project/claude-swap/) (claude-swap), the
-command-line account switcher for Claude Code; Gemini accounts are read and switched by FoX itself,
-no Antigravity Manager needed.
 
 <p align="center">
   <img src="docs/img/showcase.png" alt="The account in use, every account as a compact list, and the auto-switch settings" width="100%">
@@ -97,7 +94,7 @@ no Antigravity Manager needed.
       The Gemini accounts you use in <a href="https://antigravity.google">Antigravity</a> appear
       next to the Claude ones: 5-hour and weekly quota (read straight from Google), the models each
       account can use, which one Antigravity is signed in with, the best one to switch to, and
-      switch, add and remove. No Antigravity Manager needed. Filter the list to VSCode
+      switch, add and remove. Filter the list to VSCode
       (Claude), Antigravity (Gemini) or both.
     </td>
   </tr>
@@ -127,11 +124,9 @@ no Antigravity Manager needed.
 ## Requirements
 
 - Windows 10 or 11
-- [cswap](https://pypi.org/project/claude-swap/) 1.4.0 or newer with at least one account added:
-  `uv tool install claude-swap`, then `cswap add`
 - Claude Code, for signing in to accounts (on PATH or inside the VS Code extension)
 - Optional: [Antigravity](https://antigravity.google), signed in to at least one Google account,
-  to see, switch, add and remove your Gemini accounts (no Antigravity Manager needed)
+  to see, switch, add and remove your Gemini accounts
 
 ## Installation
 
@@ -171,9 +166,9 @@ The [user guide](docs/guide.md) covers every screen, setting and key.
 
 ## Privacy
 
-Your logins stay with cswap; the app only reads the profile part of its files, never tokens. The
-only request the app sends is to `api.github.com` for the public release list. It never checks for
-or installs cswap updates. No account names, emails or usage leave your PC.
+The app never reads or stores your Claude logins; it only reads account profiles, never tokens.
+For Claude accounts the only request the app sends is to `api.github.com` for the public release
+list. No account names, emails or usage leave your PC.
 Gemini logins stay on your PC: the app keeps each Gemini account's login token in its own data
 folder only so it can refresh quota and switch, reads fresh quota straight from Google's Cloud
 Code API (the same endpoints Antigravity uses) at most every 5 minutes, and never sends tokens
@@ -183,7 +178,7 @@ or emails anywhere else. See
 ## Contributing
 
 Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains the
-layout, how to run the tests and the demo, and the one rule for tests: never touch the real cswap.
+layout, how to run the tests and the demo, and the one rule for tests: never switch a real account.
 
 ## License
 
