@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/img/banner.png" alt="FoX Usage Swap: every Claude Code account's limits at a glance, switch in one click" width="100%">
+<img src="docs/img/banner.png" alt="FoX Usage Swap: Claude accounts in VSCode and Gemini accounts in Antigravity, every limit at a glance, switch in one click" width="100%">
 
 <br>
 
@@ -11,8 +11,9 @@
 [![Python](https://img.shields.io/badge/python-3.13-3776ab?style=flat-square&labelColor=1a1d21&logo=python&logoColor=white)](CONTRIBUTING.md#setting-up)
 [![License: MIT](https://img.shields.io/github/license/hirannalaka19/FoX-Usage-Swap?style=flat-square&color=3fb950&labelColor=1a1d21)](LICENSE)
 
-**A Windows app that shows the usage limits of all your Claude Code accounts and switches between
-them, in one click or automatically when one fills up.**
+**A Windows app that shows the usage limits of all your Claude accounts (Claude Code in VSCode) and
+Gemini accounts (Antigravity), and switches between them, in one click or automatically when one
+fills up.**
 
 [**Download**](https://github.com/hirannalaka19/FoX-Usage-Swap/releases/latest) ·
 [Features](#features) ·
@@ -24,11 +25,13 @@ them, in one click or automatically when one fills up.**
 
 ---
 
-If you use Claude Code with more than one account, you know the routine: one account hits its
-5-hour limit, you check the others one by one, then switch by hand. FoX Usage Swap puts every
-account's limits in one small window, tells you which one has the most room, and moves Claude Code
-to it for you. It is a friendly front end for [cswap](https://pypi.org/project/claude-swap/)
-(claude-swap), the command-line account switcher for Claude Code.
+If you use Claude Code in VSCode or Gemini in Antigravity with more than one account, you know the
+routine: one account hits its 5-hour limit, you check the others one by one, then switch by hand.
+FoX Usage Swap puts every account's limits, Claude and Gemini, in one small window, tells you which
+one has the most room, and moves VSCode or Antigravity to it for you, automatically if you like.
+Claude accounts go through [cswap](https://pypi.org/project/claude-swap/) (claude-swap), the
+command-line account switcher for Claude Code; Gemini accounts are read and switched by FoX itself,
+no Antigravity Manager needed.
 
 <p align="center">
   <img src="docs/img/showcase.png" alt="The account in use, every account as a compact list, and the auto-switch settings" width="100%">
@@ -48,7 +51,7 @@ to it for you. It is a friendly front end for [cswap](https://pypi.org/project/c
     <td width="50%" valign="top">
       <h4>⚡ Switch in one click</h4>
       A button, Ctrl+1 to Ctrl+9, or Ctrl+Alt+B from anywhere in Windows. Open Claude Code chats
-      follow on their next message.
+      follow on their next message; Antigravity moves to the Gemini account you pick.
     </td>
   </tr>
   <tr>
@@ -186,5 +189,6 @@ layout, how to run the tests and the demo, and the one rule for tests: never tou
 
 [MIT](LICENSE). The bundled Poppins fonts are under the [SIL Open Font License](assets/fonts/OFL.txt).
 
-<sub>FoX Usage Swap is an independent project. It is not made, endorsed or supported by Anthropic.
-Claude and Claude Code are trademarks of Anthropic.</sub>
+<sub>FoX Usage Swap is an independent project. It is not made, endorsed or supported by Anthropic,
+Google or Microsoft. Claude and Claude Code are trademarks of Anthropic; Gemini and Antigravity are
+trademarks of Google; Visual Studio Code is a trademark of Microsoft.</sub>
