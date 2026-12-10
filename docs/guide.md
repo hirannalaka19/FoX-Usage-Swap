@@ -35,8 +35,8 @@ Each account card shows:
 - Tags: ACTIVE (in use), MAIN (your main account), BEST NEXT (most room), PAUSED (left out of
   auto-switch), and the model you chose to watch.
 - When the login expires, and a Re-login button when it has.
-- Details: organization, role, a usage graph, notes, the folders mapped to the account and cswap's
-  own per-account settings.
+- Details: organization, role, a usage graph, notes, the folders mapped to the account and its
+  per-account settings.
 
 The strip at the top shows the account in use, the best one to switch to next and the auto-switch
 state. With Gemini accounts too, it is an "In use now" card instead: VSCode (the Claude account in
@@ -79,8 +79,8 @@ The settings window and every dialog open on the monitor the main window is on.
 - Ctrl+Alt+B from anywhere in Windows.
 - The tray menu, or the "Switch to best" button on a usage notification.
 
-The app runs `cswap switch N`. An account whose saved login has expired is not switched to; the app
-offers to sign in again instead.
+An account whose saved login has expired is not switched to; the app offers to sign in again
+instead.
 
 ## Auto-switch
 
@@ -116,8 +116,8 @@ reopened before it follows a switch.
 
 Gemini accounts are the Google accounts you use for Gemini in [Antigravity](https://antigravity.google)
 (App, IDE or CLI). With Antigravity installed and signed in, the app lists your Gemini accounts next
-to the Claude ones. It reads their quota straight from Google, the same way Antigravity does, so
-Antigravity Manager is not needed. Without Antigravity nothing changes.
+to the Claude ones. It reads their quota straight from Google, the same way Antigravity does.
+Without Antigravity nothing changes.
 
 ![Gemini accounts](img/antigravity.png)
 
@@ -161,8 +161,8 @@ every 5 minutes; in between it shows the last quotas it saved.
 - **Account strip**: stands in for the window while it is away. With this option (Settings >
   Windows, off by default), hiding the window to the tray or minimizing it puts a strip on the
   right-most monitor with the name and plan of the account in use and its limits, in the taskbar's
-  own colour. When Antigravity Manager is installed, the Gemini account in use follows the Claude
-  one, each led by its own logo. Windows shows tray icons on the main monitor only, so this keeps the numbers in sight
+  own colour. With Gemini accounts, the Gemini account in use follows the Claude one, each led by
+  its program's logo (VSCode or Antigravity). Windows shows tray icons on the main monitor only, so this keeps the numbers in sight
   on the other one. Click the strip to bring the window back (the strip then goes away), drag it
   sideways to move it, right-click for a menu (open, switch to best, refresh, settings, hide).
   - **Top**: in the top right corner of the screen, where the window itself opens. There it is a
@@ -217,7 +217,7 @@ The gear icon, or "Settings…" in the tray menu.
 | Alerts | Usage alerts on or off, alert level, quiet hours |
 | Auto-switch | See [Auto-switch](#auto-switch) |
 | Accounts | Sign in with the default browser or a pasted code, back up and restore accounts, export the usage history |
-| Updates | Version of the app (with check and update buttons) and the installed cswap version |
+| Updates | Version of the app, with check and update buttons |
 
 ## Updates
 
@@ -235,23 +235,19 @@ check off. A copy run from source cannot replace itself: it opens the release pa
 The only thing sent is an ordinary request to `api.github.com` for the public release list. No
 account names, emails or usage leave your PC.
 
-**cswap.** FoX does not check for or install cswap updates. It only runs `cswap --version` when it
-starts, shows the result in Settings > Updates, and if cswap is older than FoX needs (1.4.0) shows a
-notice with the command to run yourself: `uv tool upgrade claude-swap` (or `pipx upgrade claude-swap`).
-
 ## Signing in, backup and folders
 
-**Signing in.** Re-login and Add account use `cswap login`. A console window opens with a sign-in
+**Signing in.** Re-login and Add account open a console window with a sign-in
 link: open it in a private browser window, sign in as the account you want, and paste the code
 back. With "Sign in with my default browser" on, the link opens in your browser by itself. The
 account Claude Code is using stays signed in, and nothing is switched.
 
-**Backup.** Settings > Accounts > "Back up…" runs `cswap export` and "Restore…" runs `cswap import`.
-The backup file holds the logins of every account. Anyone who gets that file can use your Claude
+**Backup.** Settings > Accounts > "Back up…" saves your Claude accounts to a file and "Restore…"
+brings them back. The backup file holds the logins of every account. Anyone who gets that file can use your Claude
 accounts: keep it private and never upload or share it.
 
-**Folders.** "Mapped folders > Add" in a card's details runs `cswap map`, so Claude Code started in
-that folder always uses that account. Mapped folders are listed there, each with a Remove button.
+**Folders.** "Mapped folders > Add" in a card's details maps a folder to the account, so Claude Code
+started in that folder always uses that account. Mapped folders are listed there, each with a Remove button.
 
 **History.** Usage readings of the last 35 days are kept for the graph in a card's details. "Export CSV…" writes them
 as `time_utc, account, limit, percent_used`.
@@ -267,23 +263,21 @@ Everything the app stores is in `%APPDATA%\FoXUsageSwap\`:
 | `app.log` | Unexpected errors, if any |
 | `update\` | A downloaded update, until it is installed |
 
-Account data comes from `cswap list --json`. Role, organization and cswap's per-account settings are
-read from cswap's own files in `~\.claude-swap-backup` (only the profile section, never tokens). The
-app never reads or stores a login itself.
+Role, organization and per-account settings are read from the profile section of each account's
+saved data, never its tokens. The app never reads or stores a Claude login itself.
 
 ## Uninstall
 
 Windows Settings > Apps > Installed apps > FoX Usage Swap > Uninstall. This removes the app, its
 shortcuts and its registry entries, and keeps your settings and history. To remove those too, run
 `"%LOCALAPPDATA%\Programs\FoX Usage Swap\FoXUsageSwap.exe" --uninstall --purge` instead, or delete
-`%APPDATA%\FoXUsageSwap` afterwards. cswap and your accounts are not touched either way.
+`%APPDATA%\FoXUsageSwap` afterwards. Your accounts are not touched either way.
 
 ## Troubleshooting
 
-- **"cswap is too old for this app".** Close FoX and run `uv tool upgrade claude-swap` (or `pipx upgrade claude-swap`).
 - **"Claude refused the usage check" (error 403).** Try Re-login. If it stays, the block is on the
   account's side (for example a managed Team seat).
-- **"Usage checks paused".** Claude rate-limited the usage check. The card shows when cswap tries again.
+- **"Usage checks paused".** Claude rate-limited the usage check. The card shows when the next check runs.
 - **No update is found.** The check needs a published release in this repository and a working
   internet connection. "Check for updates" in Settings > Updates asks right away and says what it found.
 - **Notifications have no buttons.** Buttons need Windows 10 or 11 notifications to be on for the
