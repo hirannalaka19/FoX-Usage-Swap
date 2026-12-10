@@ -3,7 +3,7 @@
 
 [project]
 name = "fox-usage-swap"
-description = "Windows app that shows the usage limits of all your Claude Code accounts and switches between them."
+description = "Windows app that shows the usage limits of your Claude (VSCode) and Gemini (Antigravity) accounts and switches between them."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.13"

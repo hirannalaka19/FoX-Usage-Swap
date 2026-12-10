@@ -1,6 +1,7 @@
 # User guide
 
-Everything FoX Usage Swap does, screen by screen. New here? Start with the
+Everything FoX Usage Swap does, screen by screen, for Claude accounts (Claude Code in VSCode) and
+Gemini accounts (Antigravity). New here? Start with the
 [README](../README.md) for what it is and how to install it.
 
 - [The main window](#the-main-window)
