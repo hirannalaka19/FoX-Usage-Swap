@@ -13,6 +13,9 @@ All notable changes to FoX Usage Swap. The format follows
   when Google asks for verification the card's menu has **Verify in browser**.
 
 ### Fixed
+- A removed Gemini account came back within a minute: FoX copied it in again from Antigravity
+  Manager's leftover files or the signed-in login. Removed accounts are now remembered and stay
+  removed until you add them again with Sign in with Google.
 - Gemini quotas are read from the daily server Antigravity uses, with its sandbox as the fallback.
   The production server is no longer asked: it reports different, wrong numbers.
 
