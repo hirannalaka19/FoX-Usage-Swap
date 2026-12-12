@@ -12,7 +12,16 @@ All notable changes to FoX Usage Swap. The format follows
 - An account Google refuses now says why (verify the account, not eligible, region, suspended), and
   when Google asks for verification the card's menu has **Verify in browser**.
 
+### Changed
+- A Gemini switch signs in the Antigravity CLI, the one program FoX can switch; the menu, the toast
+  and the guide say so. The "Gemini switch signs in" setting (App, IDE, CLI, all) is gone.
+
 ### Fixed
+- The "in use" Gemini account was the CLI's, not the Antigravity app's. FoX now reads the account
+  the app is signed in with, lists the app and the CLI separately, and counts the app's account as
+  the one in use.
+- Gemini auto-switch no longer switches the CLI over and over when the app's account fills up; it
+  tells you once which account to sign in with inside the app.
 - A removed Gemini account came back within a minute: FoX copied it in again from Antigravity
   Manager's leftover files or the signed-in login. Removed accounts are now remembered and stay
   removed until you add them again with Sign in with Google.

@@ -173,6 +173,17 @@ def test_store_picks_up_the_account_antigravity_is_signed_into():
     assert gemini_store.record_for("live@b.com")["token"]["refresh_token"] == "live-refresh"
 
 
+def test_the_antigravity_apps_own_sign_in_is_read_from_its_storage():
+    assert gemini_store.app_email() is None                                   # no app storage
+    storage = gemini_store.antigravity_app_dir() / "app_storage.json"
+    _write(storage, {"agy.onboarding.lastLoginUsername": " App@B.com ", "other": 1})
+    assert gemini_store.app_email() == "app@b.com"
+    _write(storage, {"agy.onboarding.lastLoginUsername": "not-an-email"})
+    assert gemini_store.app_email() is None
+    storage.write_text("{broken", encoding="utf-8")
+    assert gemini_store.app_email() is None
+
+
 def test_save_quota_keeps_the_token():
     _write(gemini_store.accounts_dir() / "a@b.com.json",
            {"id": "1", "email": "a@b.com", "token": {"refresh_token": "r"}, "quota": {}})

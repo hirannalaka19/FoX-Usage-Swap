@@ -27,7 +27,6 @@ CLOSE_ACTIONS = ("ask", "tray", "quit")
 STRIP_PLACES = ("off", "taskbar", "top")
 MAIN_PRIORITIES = ("first", "last")     # same as auto_rule.PRIORITIES
 PROVIDERS = ("all", "claude", "gemini")           # which accounts the list shows
-AG_TARGETS = ("all", "app", "ide", "cli", "plugin")   # same as antigravity_data.TARGETS
 MAX_MODEL_LEN = 40
 MAX_NOTE_LEN = 160
 MAX_NOTIFIED = 200
@@ -71,7 +70,6 @@ class AppSettings:
     ag_auto_switch: bool = False       # Gemini: move Antigravity to another account when it fills up
     ag_auto_switch_pct: int = 95       # ...when the 5-hour limit reaches this
     fold_list: bool = True             # with Gemini too: just the In use now card until the window is clicked
-    ag_target: str = "all"             # Antigravity program a Gemini switch signs in again
     expanded: tuple[str, ...] = field(default_factory=tuple)   # account emails with details open
     order: tuple[str, ...] = field(default_factory=tuple)      # account emails, top first
     notified: tuple[str, ...] = field(default_factory=tuple)   # alert keys already announced
@@ -188,7 +186,6 @@ def from_dict(raw: object) -> AppSettings:
         ag_auto_switch=raw.get("ag_auto_switch") is True,
         ag_auto_switch_pct=_choice(raw.get("ag_auto_switch_pct"), AUTO_SWITCH_LEVELS, 95),
         fold_list=raw.get("fold_list") is not False,
-        ag_target=_choice(raw.get("ag_target"), AG_TARGETS, "all"),
         expanded=_email_list(raw.get("expanded")),
         order=_email_list(raw.get("order"), keep_order=True),
         notified=tuple(n for n in notified if isinstance(n, str))[-MAX_NOTIFIED:] if isinstance(notified, list) else (),

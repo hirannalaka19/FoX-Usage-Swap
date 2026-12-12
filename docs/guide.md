@@ -107,15 +107,16 @@ accounts and accounts with an expired login are never chosen.
 Gemini accounts have their own auto-switch, off until you turn it on ("Switch Gemini accounts
 automatically" in the same tab, or click "auto off" under the Antigravity account on the "In use
 now" card). When the account Antigravity uses reaches the chosen level of its 5-hour limit (85, 90,
-95 or 98%), or its weekly limit is used up, the app switches Antigravity to the best Gemini account
-that is below that level and has weekly room, and tells you. It waits 10 minutes after a switch
-before switching again. If no Gemini account has room, it tells you once. Antigravity may need to be
-reopened before it follows a switch.
+95 or 98%), or its weekly limit is used up, the app switches the Antigravity CLI to the best Gemini
+account that is below that level and has weekly room, and tells you. It waits 10 minutes after a
+switch before switching again. If no Gemini account has room, it tells you once. The Antigravity app
+keeps its own sign-in, which FoX cannot change: when the app's account fills up, FoX tells you once
+which account has room so you can sign in with it inside the app.
 
 ## Gemini accounts
 
 Gemini accounts are the Google accounts you use for Gemini in [Antigravity](https://antigravity.google)
-(App, IDE or CLI). With Antigravity installed and signed in, the app lists your Gemini accounts next
+(the app or the CLI). With Antigravity installed and signed in, the app lists your Gemini accounts next
 to the Claude ones. It reads their quota straight from Google, the same way Antigravity does.
 Without Antigravity nothing changes.
 
@@ -124,16 +125,19 @@ Without Antigravity nothing changes.
 - Every card's picture says what it is: the orange Claude spark or the Gemini sparkle. Gemini plans
   have their own badge: Free, Pro (Gemini blue) and Ultra (Gemini violet).
 - **Gemini now**, under the Claude summary, has the Gemini account in use, the **best next** one
-  (not in use, most room left; click it to switch) and the Antigravity program it is signed in to.
+  (not in use, most room left; click it to switch the CLI to it) and the Antigravity program it is
+  signed in to. When the Antigravity app is signed in, its account is the one in use; the CLI can
+  use a different one, and each card says which of them (App, CLI) uses it.
 - **All / VSCode / Antigravity** above the search box filters the list: VSCode for Claude accounts,
   Antigravity for Gemini accounts. The same choice is in Settings > Look > Accounts to list. In
   All, the Claude account in use and the Gemini account in use are the first two cards.
 - Each Gemini card shows the 5-hour and weekly quota, IN USE when an Antigravity program is signed
   in with it, BEST NEXT, and **Models**: the models the account can use with what is left of each,
   and the ones that are not part of its plan.
-- **Switch to this account** writes that account's login into Antigravity's own files (`~/.gemini`)
-  so Antigravity uses it. The account's email is shown on the card, with a copy button. (You may
-  need to reopen Antigravity for it to notice.)
+- **Switch the CLI to this account** writes that account's login into `~/.gemini`, where the
+  Antigravity CLI reads it. The Antigravity app keeps its own sign-in: to change the app's account,
+  sign out and back in inside the app, and FoX follows. The account's email is shown on the card,
+  with a copy button.
 - **Add**: press + and choose **Gemini account** (or + straight away when the filter is on
   Antigravity), then **Sign in with Google**. Your browser opens Google's sign-in page; choose the
   account and allow access. Google sends the browser back to a one-time address on your PC that only

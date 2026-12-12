@@ -95,8 +95,6 @@ SECTIONS: tuple[tuple[str, tuple[Option, ...]], ...] = (
     )),
     ("Accounts", (
         Option("signin_browser", "Sign in with my default browser", "Off: a link to open in a private window"),
-        Option("ag_target", "Gemini switch signs in", "Antigravity App, IDE, CLI, or all of them",
-               (("all", "All"), ("app", "App"), ("ide", "IDE"), ("cli", "CLI"))),
         Option("backup", "Back up accounts", "Logins in one file. Keep it private.", kind="buttons",
                buttons=(("Restore…", "restore_accounts"), ("Back up…", "backup_accounts"))),
         Option("history", "Usage history", "Every stored reading as a spreadsheet", kind="buttons",

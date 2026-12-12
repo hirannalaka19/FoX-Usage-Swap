@@ -12,13 +12,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import ag_auto  # noqa: E402
 import app_settings as cfg  # noqa: E402
 import test_antigravity as agt  # noqa: E402
+from antigravity_data import AgState  # noqa: E402
 from test_antigravity import NOW, raw_account, state_of  # noqa: E402
 
 ag = agt.ag
 
 
+def cli_state(*raws, cli="design@example.com"):
+    """Only the Antigravity CLI is signed in: the one program FoX can switch."""
+    hosts = ag._hosts_for(None, cli, False)
+    return AgState(ag.with_hosts(ag.parse_accounts(json.dumps(list(raws))), hosts), hosts, NOW)
+
+
 def decide(*raws, level=95.0, last=None):
-    return ag_auto.decide(state_of(*raws), NOW, level, last)
+    return ag_auto.decide(cli_state(*raws), NOW, level, last)
 
 
 # ---------- the decision ----------
@@ -62,6 +69,15 @@ def test_the_level_is_the_users_choice():
     assert decide(*raws, level=95.0).action == "none" and decide(*raws, level=85.0).action == "switch"
 
 
+def test_when_the_app_is_in_use_it_says_once_where_to_sign_in_instead_of_switching():
+    raws = (raw_account("design", five_left=0.04), raw_account("alpha", five_left=0.9))
+    hosts = ag._hosts_for("design@example.com", "design@example.com", True)
+    state = AgState(ag.with_hosts(ag.parse_accounts(json.dumps(list(raws))), hosts), hosts, NOW)
+    d = ag_auto.decide(state, NOW, 95.0, None)
+    assert d.action == "manual" and d.target.email == "alpha@example.com"
+    assert d.key.startswith("design@example.com|ag-auto-manual|")
+
+
 def test_settings_are_off_at_95_unless_chosen():
     s = cfg.from_dict({})
     assert (s.ag_auto_switch, s.ag_auto_switch_pct) == (False, 95)
@@ -80,8 +96,8 @@ def auto_app(make_app, tmp_path, monkeypatch, on=True, five_left=0.04):
         json.dumps({"view": "all", "fold_list": False, "ag_auto_switch": on}), encoding="utf-8")
     calls = []
     monkeypatch.setattr(ag, "switch", lambda acct, target: calls.append(acct.email))   # never the real login
-    app = agt.ag_app(make_app, state=state_of(raw_account("design", five_left=five_left),
-                                              raw_account("alpha", five_left=0.9)))
+    app = agt.ag_app(make_app, state=cli_state(raw_account("design", five_left=five_left),
+                                               raw_account("alpha", five_left=0.9)))
     app.switch_calls = calls
     return app
 
@@ -92,6 +108,20 @@ def test_the_app_switches_antigravity_when_its_account_fills_up(make_app, tmp_pa
     assert app.switch_calls == ["alpha@example.com"] and app.last_ag_switch_at is not None
     app._run_ag_auto()                                       # within the cooldown: no second switch
     assert app.switch_calls == ["alpha@example.com"] and not app.errors
+
+
+def test_the_app_notifies_once_when_the_antigravity_app_needs_a_new_sign_in(make_app, tmp_path, monkeypatch):
+    (tmp_path / "settings.json").write_text(
+        json.dumps({"view": "all", "fold_list": False, "ag_auto_switch": True}), encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(ag, "switch", lambda acct, target: calls.append(acct.email))
+    app = agt.ag_app(make_app, state=state_of(raw_account("design", five_left=0.04),
+                                              raw_account("alpha", five_left=0.9)))
+    notes = []
+    monkeypatch.setattr(app, "_notify_once", lambda key, text: notes.append((key, text)))
+    app._run_ag_auto()
+    assert calls == [] and app.last_ag_switch_at is None
+    assert len(notes) == 1 and "alpha@example.com has room" in notes[0][1] and "inside the app" in notes[0][1]
 
 
 def test_nothing_happens_with_gemini_auto_switch_off(make_app, tmp_path, monkeypatch):

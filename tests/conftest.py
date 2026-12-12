@@ -47,6 +47,7 @@ def isolate_gemini_store(monkeypatch, tmp_path):
     monkeypatch.setattr(gemini_store, "data_dir", lambda: tmp_path / "store")
     monkeypatch.setattr(gemini_store, "gemini_dir", lambda: tmp_path / "dot-gemini")
     monkeypatch.setattr(gemini_store, "tools_accounts_dir", lambda: tmp_path / "tools" / "accounts")
+    monkeypatch.setattr(gemini_store, "antigravity_app_dir", lambda: tmp_path / "antigravity-app")
     monkeypatch.setattr(gemini_store, "antigravity_running", lambda: False)
 
 

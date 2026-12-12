@@ -5,7 +5,9 @@ limit reaches the chosen level, or its weekly limit is used up. It moves to the
 best account next (ag.recommend: no Antigravity program uses it, most room left),
 but only when that one is below the level and has weekly room itself. After a
 switch it waits COOLDOWN before switching again, so quota that is slow to update
-cannot make it hop back and forth.
+cannot make it hop back and forth. FoX can switch only the Antigravity CLI: when
+the Antigravity app is the program in use, it says once which account to sign in
+with there ("manual") instead of switching the CLI over and over.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ WEEK_FULL = 100.0
 @dataclass(frozen=True)
 class AgDecision:
     action: str                         # "none" | "switch" | "stuck" (needs a switch, nowhere to go)
+                                        # | "manual" (the app needs a new sign-in FoX cannot do)
     target: AgAccount | None = None
     reason: str = ""                    # "design@example.com reached 96% of its 5-hour limit"
     key: str = ""                       # for "stuck": the same until the account's limit resets
@@ -44,9 +47,9 @@ def _full(acct: AgAccount, level: float, now: datetime) -> str:
     return ""
 
 
-def _reset_key(acct: AgAccount) -> str:
+def _reset_key(acct: AgAccount, kind: str = "stuck") -> str:
     resets = [w.resets_at.isoformat() for w in acct.windows if w.resets_at is not None]
-    return f"{acct.email.lower()}|ag-auto-stuck|{min(resets) if resets else ''}"
+    return f"{acct.email.lower()}|ag-auto-{kind}|{min(resets) if resets else ''}"
 
 
 def decide(state: AgState | None, now: datetime, level: float, last_switch_at: datetime | None) -> AgDecision:
@@ -63,4 +66,7 @@ def decide(state: AgState | None, now: datetime, level: float, last_switch_at: d
     best = ag.recommend(state, now)
     if best is None or best.email.lower() == acct.email.lower() or _full(best, level, now):
         return AgDecision("stuck", reason=reason, key=_reset_key(acct))
+    host = state.current_host()
+    if host is not None and host.target not in ag.SWITCHABLE:
+        return AgDecision("manual", best, reason, key=_reset_key(acct, "manual"))
     return AgDecision("switch", best, reason)
