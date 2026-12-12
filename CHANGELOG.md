@@ -7,22 +7,26 @@ All notable changes to FoX Usage Swap. The format follows
 ## [Unreleased]
 
 ### Added
+- **Switch to this account** now switches the Antigravity app itself: FoX asks you to close
+  Antigravity, waits until it is closed, rewrites Antigravity's login in Windows Credential Manager,
+  checks it, and opens Antigravity again with the new account. The replaced login is kept on your PC
+  so you can switch back, and put back if the change does not hold. Gemini auto-switch does the same
+  when Antigravity is closed, and tells you once when it is open.
 - Sign in with Google: + > Gemini account opens Google's sign-in page in your browser and adds the
   account with its limits. Antigravity no longer has to be signed in with it first.
 - An account Google refuses now says why (verify the account, not eligible, region, suspended), and
   when Google asks for verification the card's menu has **Verify in browser**.
 
 ### Changed
-- A Gemini switch signs in the Antigravity CLI, the one program FoX can switch; the menu, the toast
-  and the guide say so. The "Gemini switch signs in" setting (App, IDE, CLI, all) is gone.
+- The "Gemini switch signs in" setting (App, IDE, CLI, all) is gone: a switch changes the login
+  Antigravity's app and command line share.
 
 ### Fixed
 - The "in use" Gemini account was the CLI's, not the Antigravity app's. FoX now reads the account
   the app is signed in with and counts it as the one in use. When Antigravity shares the app's
   sign-in with its command line (its unified session), the old `~/.gemini` login is no longer shown
   as a second "CLI" account, and no switch is offered that would change nothing.
-- Gemini auto-switch no longer switches the CLI over and over when the app's account fills up; it
-  tells you once which account to sign in with inside the app.
+
 - A removed Gemini account came back within a minute: FoX copied it in again from Antigravity
   Manager's leftover files or the signed-in login. Removed accounts are now remembered and stay
   removed until you add them again with Sign in with Google.
