@@ -24,6 +24,7 @@ import cswap_data  # noqa: E402
 import cswap_tools  # noqa: E402
 import cswap_version  # noqa: E402
 import error_log  # noqa: E402
+import gemini_login  # noqa: E402
 import gemini_store  # noqa: E402
 
 CSWAP_USERS = (cswap_data, cswap_actions, cswap_tools, cswap_version)
@@ -47,6 +48,18 @@ def isolate_gemini_store(monkeypatch, tmp_path):
     monkeypatch.setattr(gemini_store, "gemini_dir", lambda: tmp_path / "dot-gemini")
     monkeypatch.setattr(gemini_store, "tools_accounts_dir", lambda: tmp_path / "tools" / "accounts")
     monkeypatch.setattr(gemini_store, "antigravity_running", lambda: False)
+
+
+def _no_real_browser(url):
+    raise RuntimeError("a test tried to open the real browser for a Google sign-in")
+
+
+@pytest.fixture(autouse=True)
+def block_real_google_sign_in(monkeypatch):
+    """No test opens the browser or trades a sign-in code with Google."""
+    monkeypatch.setattr(gemini_login.webbrowser, "open", _no_real_browser)
+    monkeypatch.setattr(gemini_login.gemini_api, "exchange_code",
+                        lambda *a, **k: pytest.fail("a test tried to reach Google's token endpoint"))
 
 
 @pytest.fixture(autouse=True)

@@ -35,9 +35,10 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 
 # Egress identity Google's Cloud Code API expects (must contain "antigravity").
 USER_AGENT = "antigravity/hub/2.34.0 (aidev_client; os_type=windows; arch=amd64; cl=1026637980)"
-# Antigravity itself talks to the daily host, and usage is counted there: the production host
-# reports an untouched quota (0% used) for the same account. So ask daily first.
-API_HOSTS = ("https://daily-cloudcode-pa.googleapis.com", "https://cloudcode-pa.googleapis.com")
+# Antigravity itself talks to the daily host, and usage is counted there. The production host
+# reports different, wrong Gemini numbers for the same account (0% used for one in use), so it is
+# never asked; the daily sandbox is the fallback, as in Antigravity Manager.
+API_HOSTS = ("https://daily-cloudcode-pa.googleapis.com", "https://daily-cloudcode-pa.sandbox.googleapis.com")
 HTTP_TIMEOUT_S = 20
 TOKEN_SKEW_S = 300               # refresh a little before the token actually expires
 
@@ -93,8 +94,24 @@ def refresh_access_token(refresh_token: str, poster_form=None) -> tuple[str, int
     return data["access_token"], int(expires) if isinstance(expires, (int, float)) else 3600
 
 
+def exchange_code(code: str, redirect_uri: str, poster_form=None) -> dict:
+    """Trade the browser sign-in's code for the account's tokens. Raises GeminiApiError."""
+    form = urllib.parse.urlencode({
+        "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, "code": code,
+        "redirect_uri": redirect_uri, "grant_type": "authorization_code",
+    }).encode("utf-8")
+    headers = {"Content-Type": "application/x-www-form-urlencoded", "User-Agent": USER_AGENT}
+    resp = (poster_form or (lambda: _post(TOKEN_URL, headers, form)))()
+    data = resp.json()
+    if resp.status != 200 or not isinstance(data, dict) or not data.get("refresh_token"):
+        reason = data.get("error") if isinstance(data, dict) else None
+        why = f" ({reason})" if isinstance(reason, str) and re.fullmatch(r"[a-z_]{1,40}", reason) else ""
+        raise GeminiApiError(f"Google did not finish the sign-in{why}. Try again.")
+    return data
+
+
 def _call(method: str, token: str, payload: dict, poster: Poster) -> Response:
-    """POST to a v1internal method, trying the daily host (Antigravity's own) then production."""
+    """POST to a v1internal method, trying the daily host (Antigravity's own) then its sandbox."""
     last: GeminiApiError | None = None
     for host in API_HOSTS:
         try:
@@ -168,6 +185,39 @@ def project_of(load_code_assist: object) -> str | None:
     return project if isinstance(project, str) and project else None
 
 
+# What Google's 403 says, and how FoX puts it. First match wins (a ban outranks a verification).
+FORBIDDEN_REASONS = (
+    (("tos_violation", "terms of service", "suspended"), "Google has suspended this account"),
+    (("location is not supported", "location_unsupported", "not supported in your country"),
+     "Gemini in Antigravity is not available in your region for this account"),
+    (("validation_required", "validation_url", "verify your account", "further action is required"),
+     "Google wants you to verify this account: open Antigravity with it and follow the prompt"),
+    (("not eligible for antigravity", "not eligible for gemini code assist"),
+     "This account is not eligible for Antigravity"),
+)
+FORBIDDEN_DEFAULT = "Google refused this account (403)"
+
+
+def forbidden_reason(body: str) -> str:
+    """A short, plain reason for a 403 from Google (never the raw body, which may echo request data)."""
+    low = body.lower()
+    for needles, reason in FORBIDDEN_REASONS:
+        if any(needle in low for needle in needles):
+            return reason
+    return FORBIDDEN_DEFAULT
+
+
+def verify_url(body: str) -> str | None:
+    """The link Google gives to verify an account, when a 403 has one. Only an https page on
+    google.com (or one of its subdomains) is taken, so FoX never opens anything else."""
+    text = body.replace("\\u0026", "&").replace("\\u003d", "=")
+    for found in re.findall(r"https://[^\s\"'<>\\]+", text):
+        host = (urllib.parse.urlparse(found).hostname or "").lower()
+        if host == "google.com" or host.endswith(".google.com"):
+            return found
+    return None
+
+
 def fetch_quota(access_token: str, poster: Poster = post_json, project: str | None = None) -> dict:
     """The live quota as a `quota` record (tier, windows, models). Raises GeminiApiError on hard failure.
 
@@ -181,8 +231,16 @@ def fetch_quota(access_token: str, poster: Poster = post_json, project: str | No
     payload = {"project": project} if project else {}
     summary = _call("retrieveUserQuotaSummary", access_token, payload, poster)
     models = _call("fetchAvailableModels", access_token, payload, poster)
-    forbidden = forbidden or summary.status == 403 or models.status == 403
-    return {
+    refused = [resp for resp in (load, summary, models) if resp.status == 403]
+    forbidden = forbidden or bool(refused)
+    record = {
         "subscription_tier": tier, "raw_tier": raw_tier, "is_forbidden": forbidden,
         "quota_groups": _groups(summary.json()), "models": _models(models.json()),
     }
+    if refused:
+        reasons = [forbidden_reason(resp.body) for resp in refused]
+        record["forbidden_reason"] = next((r for r in reasons if r != FORBIDDEN_DEFAULT), reasons[0])
+        link = next((url for url in (verify_url(resp.body) for resp in refused) if url), None)
+        if link:
+            record["verify_url"] = link
+    return record

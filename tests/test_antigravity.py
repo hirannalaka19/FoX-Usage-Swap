@@ -503,9 +503,33 @@ def test_add_account_asks_claude_or_gemini(make_app, monkeypatch):
     assert "Claude account" in texts and "Gemini account" in texts
     dialog._other(app._ask_add_gemini)                   # the "Gemini account" button
     (gemini,) = base.dialogs(app)
-    gemini._confirm()
+    gemini._other(lambda: app._start_login(ag.start_login))     # "Open Antigravity" is still offered
     assert started == ["open antigravity"]
     base.close_dialogs(app)
+
+
+def test_sign_in_with_google_adds_the_account_and_says_so(make_app, monkeypatch):
+    import gemini_login
+    app = ag_app(make_app)
+    signed = []
+    monkeypatch.setattr(gemini_login, "sign_in", lambda: signed.append(1) or "new@example.com")
+    app._ask_add_gemini()
+    (dialog,) = base.dialogs(app)
+    dialog._confirm()                                    # "Sign in with Google"
+    base_pump(app, lambda: "Added new@example.com" in base.toast_text(app))
+    assert signed == [1] and not app.ag_signing_in
+
+
+def test_a_failed_google_sign_in_is_reported_and_can_be_tried_again(make_app, monkeypatch):
+    import gemini_login
+
+    def refused():
+        raise gemini_login.GeminiLoginError("The Google sign-in was not finished in time. Try again.")
+    monkeypatch.setattr(gemini_login, "sign_in", refused)
+    app = ag_app(make_app)
+    app._sign_in_gemini()
+    base_pump(app, lambda: "not finished in time" in base.toast_text(app))
+    assert not app.ag_signing_in
 
 
 def test_add_account_goes_straight_to_the_kind_the_filter_shows(make_app, monkeypatch):
@@ -798,3 +822,22 @@ def test_without_the_manager_the_summary_is_the_claude_row(make_app):
     app = make_app()
     text = summary_text(app)
     assert "ACTIVE NOW" in text and "IN USE NOW" not in text
+
+
+def test_an_account_google_wants_verified_offers_the_link_in_its_menu(make_app, monkeypatch):
+    import app_antigravity
+    opened = []
+    monkeypatch.setattr(app_antigravity.webbrowser, "open", opened.append)
+    raw = raw_account("design")
+    raw["quota"] = {**raw["quota"], "is_forbidden": True, "forbidden_reason": "Google wants you to verify this account",
+                    "verify_url": "https://accounts.google.com/verify"}
+    app = ag_app(make_app, state=state_of(raw))
+    acct = app.antigravity.accounts[0]
+    assert acct.blocked == "Google wants you to verify this account"
+    app._open_ag_menu(acct, 10, 10)
+    menu = [w for w in app.root.winfo_children() if w.winfo_class() == "Toplevel"][-1]
+    labels = [item.text for item in menu.items]
+    assert "Verify in browser" in labels and "Switch to this account" not in labels
+    next(item for item in menu.items if item.text == "Verify in browser").command()
+    assert opened == ["https://accounts.google.com/verify"]
+    menu.destroy()

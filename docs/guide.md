@@ -135,13 +135,18 @@ Without Antigravity nothing changes.
   so Antigravity uses it. The account's email is shown on the card, with a copy button. (You may
   need to reopen Antigravity for it to notice.)
 - **Add**: press + and choose **Gemini account** (or + straight away when the filter is on
-  Antigravity). Antigravity opens; sign in there with the Google account you want. The app picks it
-  up and it appears here. Every account you have signed into Antigravity is remembered so you can
-  switch back to it later.
+  Antigravity), then **Sign in with Google**. Your browser opens Google's sign-in page; choose the
+  account and allow access. Google sends the browser back to a one-time address on your PC that only
+  the app listens on, and the account appears here with its limits. Nothing is switched. Signing in
+  again to an account you already have refreshes its login.
 - **Remove**: the "..." menu on a Gemini card has **Remove account…**, which drops the app's copy
   of the account after you confirm. Antigravity itself is not signed out.
-- If Antigravity is signed in with an account the app has not seen yet, a note says so; its quota
-  appears once the app has picked it up.
+- If Antigravity is signed in with an account the app has not seen yet, a note says so; add it
+  with **Sign in with Google**.
+- **An account Google refuses** shows the reason instead of its limits: Google wants the account
+  verified, the account is not eligible, Gemini is not available in your region, or the account is
+  suspended. When Google asks for verification, the card's "..." menu has **Verify in browser**,
+  which opens Google's own verification page (the app opens only google.com pages).
 
 The account strip shows the Gemini account in use next to the Claude one. At the top of the screen
 each row is headed like the card: VSCode or Antigravity with its logo and the plan (Pro, Max,

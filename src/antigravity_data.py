@@ -76,6 +76,8 @@ class AgAccount:
     models: tuple[Model, ...]
     disabled: bool = False
     forbidden: bool = False
+    forbidden_reason: str = ""    # Google's reason, put plainly ("" when it gave none)
+    verify_url: str | None = None # Google's page to verify the account, when it asks for that
     updated_at: datetime | None = None
     hosts: tuple[str, ...] = ()   # targets signed in with this account
     stale: bool = False           # read by the card gauges, as for Claude accounts
@@ -100,7 +102,7 @@ class AgAccount:
     def blocked(self) -> str | None:
         """Why this account cannot be used now, if it cannot."""
         if self.forbidden:
-            return "Google refused this account (403)"
+            return self.forbidden_reason or gemini_api.FORBIDDEN_DEFAULT
         if self.disabled:
             return "Disabled"
         return None
@@ -237,6 +239,8 @@ def parse_account(raw: object) -> AgAccount | None:
         models=parse_models(quota.get("models")),
         disabled=raw.get("disabled") is True or raw.get("banned") is True,
         forbidden=quota.get("is_forbidden") is True or raw.get("validation_blocked") is True,
+        forbidden_reason=quota.get("forbidden_reason") if isinstance(quota.get("forbidden_reason"), str) else "",
+        verify_url=gemini_api.verify_url(quota["verify_url"]) if isinstance(quota.get("verify_url"), str) else None,
         updated_at=parse_epoch(quota.get("last_updated")),
     )
 

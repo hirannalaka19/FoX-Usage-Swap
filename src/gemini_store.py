@@ -218,6 +218,26 @@ def save_quota(email: str, quota: dict) -> None:
         _write_json(accounts_dir() / f"{_slug(email)}.json", record)
 
 
+def add_login(email: str, token: dict, quota: dict) -> None:
+    """Store an account signed in from FoX's browser sign-in. A login the user just made becomes the
+    stored one; an older one is kept to try as well."""
+    email = email.strip().lower()
+    path = accounts_dir() / f"{_slug(email)}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = _read_json(path)
+    if not isinstance(record, dict):
+        record = {"id": email, "email": email, "name": email.split("@")[0], "disabled": False,
+                  "banned": False, "validation_blocked": False}
+    old = record.get("token") if isinstance(record.get("token"), dict) else {}
+    others = [t for t in _other_logins(record) if _refresh_of(t) != _refresh_of(token)]
+    if _refresh_of(old) and _refresh_of(old) != _refresh_of(token):
+        others.append({key: value for key, value in old.items() if key in TOKEN_KEYS})
+    record["token"] = token
+    record["other_logins"] = others
+    record["quota"] = {**quota, "last_updated": int(time.time())}
+    _write_json(path, record)
+
+
 def delete_record(email: str) -> None:
     """Forget an account. Does not sign Antigravity out; it only drops our copy."""
     (accounts_dir() / f"{_slug(email)}.json").unlink(missing_ok=True)
