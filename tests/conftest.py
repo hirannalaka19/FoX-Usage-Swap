@@ -19,6 +19,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+import antigravity_data  # noqa: E402
+import antigravity_login  # noqa: E402
 import cswap_actions  # noqa: E402
 import cswap_data  # noqa: E402
 import cswap_tools  # noqa: E402
@@ -48,7 +50,13 @@ def isolate_gemini_store(monkeypatch, tmp_path):
     monkeypatch.setattr(gemini_store, "gemini_dir", lambda: tmp_path / "dot-gemini")
     monkeypatch.setattr(gemini_store, "tools_accounts_dir", lambda: tmp_path / "tools" / "accounts")
     monkeypatch.setattr(gemini_store, "antigravity_app_dir", lambda: tmp_path / "antigravity-app")
+    monkeypatch.setattr(antigravity_login, "windows_store", _no_real_credentials)
+    monkeypatch.setattr(antigravity_data, "open_antigravity", lambda: None)   # never start the real app
     monkeypatch.setattr(gemini_store, "antigravity_running", lambda: False)
+
+
+def _no_real_credentials():
+    raise RuntimeError("a test tried to reach the real Credential Manager (Antigravity's login)")
 
 
 def _no_real_browser(url):

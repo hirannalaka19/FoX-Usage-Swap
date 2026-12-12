@@ -78,6 +78,14 @@ def test_when_the_app_is_in_use_it_says_once_where_to_sign_in_instead_of_switchi
     assert d.key.startswith("design@example.com|ag-auto-manual|")
 
 
+def test_with_the_app_closed_it_switches_the_app():
+    raws = (raw_account("design", five_left=0.04), raw_account("alpha", five_left=0.9))
+    hosts = ag._hosts_for("design@example.com", None, False)
+    state = AgState(ag.with_hosts(ag.parse_accounts(json.dumps(list(raws))), hosts), hosts, NOW)
+    d = ag_auto.decide(state, NOW, 95.0, None)
+    assert d.action == "switch" and d.target.email == "alpha@example.com"
+
+
 def test_settings_are_off_at_95_unless_chosen():
     s = cfg.from_dict({})
     assert (s.ag_auto_switch, s.ag_auto_switch_pct) == (False, 95)
@@ -121,7 +129,7 @@ def test_the_app_notifies_once_when_the_antigravity_app_needs_a_new_sign_in(make
     monkeypatch.setattr(app, "_notify_once", lambda key, text: notes.append((key, text)))
     app._run_ag_auto()
     assert calls == [] and app.last_ag_switch_at is None
-    assert len(notes) == 1 and "alpha@example.com has room" in notes[0][1] and "inside the app" in notes[0][1]
+    assert len(notes) == 1 and "alpha@example.com has room" in notes[0][1] and "close Antigravity" in notes[0][1]
 
 
 def test_nothing_happens_with_gemini_auto_switch_off(make_app, tmp_path, monkeypatch):

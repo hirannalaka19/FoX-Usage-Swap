@@ -23,6 +23,7 @@ from pathlib import Path
 TOKEN_KEYS = ("access_token", "refresh_token", "id_token", "token_type")
 APP_LOGIN_KEY = "agy.onboarding.lastLoginUsername"      # the Antigravity app's own sign-in, in app_storage.json
 CREATE_NO_WINDOW = 0x08000000
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
 
 def data_dir() -> Path:
@@ -55,10 +56,46 @@ def antigravity_installed() -> bool:
         local is not None and (Path(local) / "Programs" / "antigravity").exists())
 
 
+def antigravity_program_dir() -> Path | None:
+    local = os.environ.get("LOCALAPPDATA")
+    return Path(local) / "Programs" / "antigravity" if local else None
+
+
+def _process_paths() -> list[str]:
+    """Full paths of the running programs (Windows; those it may not look at are skipped)."""
+    import ctypes
+    import ctypes.wintypes as w
+    psapi, kernel = ctypes.WinDLL("psapi"), ctypes.WinDLL("kernel32")
+    ids = (w.DWORD * 4096)()
+    used = w.DWORD()
+    if not psapi.EnumProcesses(ids, ctypes.sizeof(ids), ctypes.byref(used)):
+        raise OSError("EnumProcesses failed")
+    paths = []
+    for pid in ids[:used.value // ctypes.sizeof(w.DWORD)]:
+        handle = kernel.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            continue
+        try:
+            buf, size = ctypes.create_unicode_buffer(1024), w.DWORD(1024)
+            if kernel.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                paths.append(buf.value)
+        finally:
+            kernel.CloseHandle(handle)
+    return paths
+
+
 def antigravity_running() -> bool:
-    """Antigravity is open now (best effort; False when it cannot be told)."""
+    """Antigravity is open now: its window or its language server (which renews the login).
+    Programs are matched by their folder, so another program's language_server.exe does not count."""
     if os.name != "nt":
         return False
+    folder = antigravity_program_dir()
+    try:
+        if folder is not None:
+            prefix = str(folder).lower() + os.sep
+            return any(path.lower().startswith(prefix) for path in _process_paths())
+    except OSError:
+        pass
     try:
         out = subprocess.run(["tasklist", "/fi", "imagename eq Antigravity.exe", "/nh"],
                              capture_output=True, text=True, timeout=5, creationflags=CREATE_NO_WINDOW,
@@ -119,6 +156,15 @@ def _seed_from_tools(dest: Path) -> None:
         email = _record_email(record)
         if email is not None and email not in removed and not (dest / f"{_slug(email)}.json").exists():
             _write_json(dest / f"{_slug(email)}.json", record)
+
+
+def set_app_email(email: str) -> None:
+    """Tell the Antigravity app which account it signs in with (its last-login name), so it shows
+    that account after a switch. Nothing is written when the app has no settings file."""
+    path = antigravity_app_dir() / "app_storage.json"
+    data = _read_json(path)
+    if isinstance(data, dict):
+        _write_json(path, {**data, APP_LOGIN_KEY: email.strip().lower()})
 
 
 def app_email() -> str | None:
@@ -209,6 +255,31 @@ def login_candidates(record: dict) -> list[dict]:
         if _refresh_of(token) and _refresh_of(token) not in {_refresh_of(t) for t in out}:
             out.append(token)
     return out
+
+
+def write_private(path: Path, text: str) -> None:
+    """A file only this Windows user can read (it lives under their own AppData)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def remember_login(email: str, token: dict) -> None:
+    """Keep a login Antigravity used, so FoX can switch back to that account. A new account is
+    added; a known one keeps it as another login to try. A removed account is not brought back."""
+    email = email.strip().lower()
+    token = {key: value for key, value in token.items() if key in TOKEN_KEYS and isinstance(value, str)}
+    if not _refresh_of(token) or email in removed_emails():
+        return
+    record = record_for(email)
+    if not isinstance(record, dict):
+        add_login(email, token, {})
+        return
+    if _refresh_of(token) in {_refresh_of(t) for t in login_candidates(record)}:
+        return
+    record["other_logins"] = [*_other_logins(record), token]
+    _write_json(accounts_dir() / f"{_slug(email)}.json", record)
 
 
 def adopt_token(email: str, token: dict) -> None:

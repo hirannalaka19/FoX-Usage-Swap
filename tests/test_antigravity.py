@@ -68,6 +68,9 @@ CURRENT = """\
 """
 
 
+REAL_OPEN_ANTIGRAVITY = ag.open_antigravity       # before conftest's guard replaces it
+
+
 def state_of(*raws, current=CURRENT, error=None) -> AgState:
     hosts = ag.parse_hosts(current)
     return AgState(ag.with_hosts(ag.parse_accounts(json.dumps(list(raws))), hosts), hosts, NOW, error)
@@ -230,20 +233,53 @@ def test_with_a_unified_session_the_old_dot_gemini_login_is_not_shown():
     assert state.in_use().name == "Design" and state.by_email("research@example.com").hosts == ()
 
 
-def test_without_a_program_a_switch_can_change_it_says_where_to_sign_in(make_app, monkeypatch):
-    calls = []
-    monkeypatch.setattr(ag, "switch", lambda acct, target: calls.append(acct.id))
-    hosts = ag._hosts_for("design@example.com", None, True)
+def app_only_app(make_app, monkeypatch, running):
+    """Only the Antigravity app is signed in (design); `running` is what the open-check answers."""
+    calls, opened = [], []
+    monkeypatch.setattr(ag, "switch", lambda acct, target: calls.append((acct.id, target)))
+    monkeypatch.setattr(ag, "open_antigravity", lambda: opened.append(True))
+    monkeypatch.setattr(ag.gemini_store, "antigravity_running", lambda: running[0])
+    hosts = ag._hosts_for("design@example.com", None, running[0])
     accounts = ag.parse_accounts(json.dumps([raw_account("design"), raw_account("research")]))
     app = ag_app(make_app, state=AgState(ag.with_hosts(accounts, hosts), hosts, NOW))
+    return app, calls, opened
+
+
+def test_a_switch_asks_to_close_antigravity_and_asks_again_until_it_is_closed(make_app, monkeypatch):
+    running = [True]
+    app, calls, opened = app_only_app(make_app, monkeypatch, running)
     research = app.antigravity.by_email("research@example.com")
     app._open_ag_menu(research, 100, 100)
     labels, menu = menu_labels(app)
-    assert "Switch the CLI to this account" not in labels and "Remove account…" in labels
+    assert "Switch to this account" in labels
     menu.destroy()
     app._ask_ag_switch(research)
-    app.root.update()
-    assert calls == [] and "inside the Antigravity app" in base.toast_text(app)
+    (dialog,) = base.dialogs(app)
+    assert "Close Antigravity" in dialog_text(dialog) and calls == []
+    dialog._confirm()                                   # pressed "Switch now" with Antigravity still open
+    (dialog,) = base.dialogs(app)
+    assert "still open" in dialog_text(dialog) and calls == []
+    running[0] = False                                  # the user closed it
+    dialog._confirm()
+    base_pump(app, lambda: calls and not app.ag_switching)
+    assert calls == [("id-research", "app")] and opened == [True]
+    assert "Antigravity now uses Research" in base.toast_text(app)
+
+
+def test_with_antigravity_closed_a_switch_happens_at_once_and_does_not_open_it(make_app, monkeypatch):
+    app, calls, opened = app_only_app(make_app, monkeypatch, [False])
+    app._ask_ag_switch(app.antigravity.by_email("research@example.com"))
+    base_pump(app, lambda: calls and not app.ag_switching)
+    assert calls == [("id-research", "app")] and opened == [] and base.dialogs(app) == []
+
+
+def test_a_switch_is_not_written_if_antigravity_opened_again_meanwhile(make_app, monkeypatch):
+    running = [False]
+    app, calls, _opened = app_only_app(make_app, monkeypatch, running)
+    running[0] = True                                   # opened between the check and the write
+    app._ag_switch_now(app.antigravity.by_email("research@example.com"))
+    base_pump(app, lambda: not app.ag_switching)
+    assert calls == [] and "close it" in base.toast_text(app).lower()
 
 
 def test_without_an_app_login_the_clis_account_is_in_use():
@@ -292,6 +328,34 @@ def test_switch_refreshes_the_login_and_writes_it():
         ag.switch(a, "everything")
 
 
+def test_an_app_switch_writes_antigravitys_login_with_a_login_google_accepts():
+    written, adopted = {}, []
+    (a,) = ag.parse_accounts(json.dumps([account_record("design")]))
+    record = {"email": "design@example.com", "token": {"refresh_token": "dead"},
+              "other_logins": [{"refresh_token": "works"}]}
+
+    def refresh(saved):
+        if saved == "dead":
+            raise ag.gemini_api.GeminiApiError("Google would not refresh this account's login (invalid_grant)")
+        return "fresh-access", 3599
+    ag.switch(a, "app", refresh_token=refresh, record_for=lambda e: record,
+              candidates=lambda r: [r["token"], *r["other_logins"]], adopt=lambda e, t: adopted.append(t),
+              apply_app=lambda email, access, refresh_token, expires: written.update(
+                  email=email, access=access, refresh=refresh_token, expires=expires))
+    assert written == {"email": "design@example.com", "access": "fresh-access", "refresh": "works", "expires": 3599}
+    assert adopted == [{"refresh_token": "works"}]
+
+
+def test_an_app_switch_that_windows_refuses_is_reported():
+    (a,) = ag.parse_accounts(json.dumps([account_record("design")]))
+
+    def refuse(*_args):
+        raise ag.antigravity_login.AppLoginError("Antigravity's login did not change; it was left as it was.")
+    with pytest.raises(AmError, match="left as it was"):
+        ag.switch(a, "app", refresh_token=lambda s: ("x", 60), record_for=lambda e: {"token": {"refresh_token": "r"}},
+                  candidates=lambda r: [r["token"]], adopt=lambda e, t: None, apply_app=refuse)
+
+
 def test_switch_without_a_saved_login_is_refused():
     (a,) = ag.parse_accounts(json.dumps([raw_account("design")]))      # no token in the record
     with pytest.raises(AmError, match="saved login"):
@@ -328,6 +392,11 @@ def ag_app(make_app, state=None, **kwargs):
     app = make_app(load_antigravity=lambda: state, **kwargs)
     base_pump(app, lambda: app.antigravity is not None and not app.ag_loading)
     return app
+
+
+def dialog_text(dialog):
+    c = dialog.canvas
+    return " ".join(c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text")
 
 
 def summary_text(app):
@@ -400,7 +469,7 @@ def test_models_open_and_close_per_account(make_app):
     assert "Gemini 4 Hydrogen (High)" in texts and "NOT ON THIS PLAN" in texts and "Claude Opus 5.5" in texts
 
 
-def test_a_switch_signs_in_the_cli_and_says_the_app_keeps_its_own(make_app, monkeypatch):
+def test_a_switch_signs_antigravity_in_with_the_account(make_app, monkeypatch):
     calls = []
     monkeypatch.setattr(ag, "switch", lambda acct, target: calls.append((acct.id, target)))
     state = state_of(raw_account("design"), raw_account("research"), raw_account("alpha"))
@@ -408,10 +477,8 @@ def test_a_switch_signs_in_the_cli_and_says_the_app_keeps_its_own(make_app, monk
     alpha = app.antigravity.by_email("alpha@example.com")
     app._ask_ag_switch(alpha)
     base_pump(app, lambda: calls and not app.ag_switching)
-    assert calls == [("id-alpha", "cli")]
-    text = base.toast_text(app)
-    assert "Antigravity CLI now uses Alpha" in text
-    assert text.endswith("Antigravity CLI now uses Alpha (not the app)")
+    assert calls == [("id-alpha", "app")]
+    assert base.toast_text(app).endswith("Antigravity now uses Alpha")
     assert app.rows[alpha.key].view.command == "alpha@example.com"
 
 
@@ -419,13 +486,13 @@ def test_a_second_click_does_not_start_a_second_switch(make_app, monkeypatch):
     calls, release = [], []
     monkeypatch.setattr(ag, "switch", lambda acct, target: calls.append(acct.id) or base_pump_wait(release))
     app = ag_app(make_app)
-    design = app.antigravity.by_email("design@example.com")
-    app._ask_ag_switch(design)
-    app._ask_ag_switch(design)
+    research = app.antigravity.by_email("research@example.com")
+    app._ask_ag_switch(research)
+    app._ask_ag_switch(research)
     assert "already in progress" in base.toast_text(app)
     release.append(True)
     base_pump(app, lambda: not app.ag_switching)
-    assert calls == ["id-design"]
+    assert calls == ["id-research"]
 
 
 def test_a_slow_manager_does_not_hold_back_the_claude_list(make_app):
@@ -449,20 +516,25 @@ def test_focus_view_shows_every_antigravity_account_when_none_is_in_use(make_app
 def test_no_switch_to_the_account_already_in_use_or_a_blocked_one(make_app, monkeypatch):
     calls = []
     monkeypatch.setattr(ag, "switch", lambda acct, target: calls.append(acct.id))
-    blocked = raw_account("design", disabled=True)
-    app = ag_app(make_app, state=state_of(blocked, raw_account("research")))
-    app._ask_ag_switch(app.antigravity.by_email("research@example.com"))      # the CLI's account
+    blocked = raw_account("research", disabled=True)
+    app = ag_app(make_app, state=state_of(raw_account("design"), blocked))
+    app._ask_ag_switch(app.antigravity.by_email("design@example.com"))        # the app's account
     assert "already uses" in base.toast_text(app)
-    app._ask_ag_switch(app.antigravity.by_email("design@example.com"))
+    app._ask_ag_switch(app.antigravity.by_email("research@example.com"))
     assert "Disabled" in base.toast_text(app)
     app.root.update()
     assert calls == []
 
 
-def test_already_on_looks_only_at_the_cli_a_switch_changes():
+def test_a_switch_goes_to_the_app_unless_only_a_cli_is_signed_in():
     state = state_of(raw_account("design"), raw_account("research"))
-    assert app_antigravity.already_on(state, state.by_email("research@example.com"))
-    assert not app_antigravity.already_on(state, state.by_email("design@example.com"))   # only the app uses it
+    assert app_antigravity.switch_target(state) == "app"
+    assert app_antigravity.already_on(state, state.by_email("design@example.com"))       # the app uses it
+    assert not app_antigravity.already_on(state, state.by_email("research@example.com"))
+    cli = ag._hosts_for(None, "research@example.com", False)
+    only_cli = AgState(ag.with_hosts(state.accounts, cli), cli, NOW)
+    assert app_antigravity.switch_target(only_cli) == "cli"
+    assert app_antigravity.already_on(only_cli, only_cli.by_email("research@example.com"))
 
 
 def test_a_note_when_the_program_uses_an_account_the_manager_lacks(make_app):
@@ -594,6 +666,7 @@ def test_without_the_manager_add_account_is_claude_only(make_app):
 
 def test_gemini_sign_in_without_antigravity_says_so(monkeypatch, tmp_path):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))          # no Antigravity under this empty folder
+    monkeypatch.setattr(ag, "open_antigravity", REAL_OPEN_ANTIGRAVITY)   # conftest's guard, undone here only
     with pytest.raises(AmError, match="not installed"):
         ag.start_login()
 
@@ -624,24 +697,24 @@ def test_card_menu_has_add_and_remove_and_remove_asks_first(make_app, monkeypatc
     removed = []
     monkeypatch.setattr(ag, "delete", lambda acct: removed.append(acct.id))
     app = ag_app(make_app)
-    design = app.antigravity.by_email("design@example.com")
-    app._open_ag_menu(design, 100, 100)
+    research = app.antigravity.by_email("research@example.com")
+    app._open_ag_menu(research, 100, 100)
     labels, menu = menu_labels(app)
-    assert labels == ["Switch the CLI to this account", "Add a Gemini account…", "Copy email", "Remove account…"]
+    assert labels == ["Switch to this account", "Add a Gemini account…", "Copy email", "Remove account…"]
     menu.destroy()
-    app._ask_remove_gemini(design)
+    app._ask_remove_gemini(research)
     (dialog,) = base.dialogs(app)
     assert removed == []                                 # nothing is removed before the user confirms
     dialog._confirm()
     base_pump(app, lambda: removed)
-    assert removed == ["id-design"]
+    assert removed == ["id-research"]
 
 
-def test_the_clis_account_has_no_switch_in_its_menu(make_app):
+def test_the_account_in_use_has_no_switch_in_its_menu(make_app):
     app = ag_app(make_app)
-    app._open_ag_menu(app.antigravity.by_email("research@example.com"), 100, 100)
+    app._open_ag_menu(app.antigravity.by_email("design@example.com"), 100, 100)
     labels, menu = menu_labels(app)
-    assert "Switch the CLI to this account" not in labels and "Remove account…" in labels
+    assert "Switch to this account" not in labels and "Remove account…" in labels
     menu.destroy()
 
 
@@ -730,9 +803,8 @@ def test_best_next_shows_in_the_summary_and_on_the_card(make_app, monkeypatch):
     items = app.summary.find_withtag("agbest")
     x1, y1, x2, y2 = app.summary.bbox(items[-1])
     app._ask_ag_switch(research)                          # what clicking BEST NEXT runs
-    app.root.update()
-    assert x2 > x1 and y2 > y1
-    assert calls == [] and "Sign in with Research inside the Antigravity app" in base.toast_text(app)
+    base_pump(app, lambda: calls)
+    assert calls == ["id-research"] and x2 > x1 and y2 > y1
 
 
 # ---------- the strip and the tray tooltip ----------
@@ -877,7 +949,7 @@ def test_an_account_google_wants_verified_offers_the_link_in_its_menu(make_app, 
     app._open_ag_menu(acct, 10, 10)
     menu = [w for w in app.root.winfo_children() if w.winfo_class() == "Toplevel"][-1]
     labels = [item.text for item in menu.items]
-    assert "Verify in browser" in labels and "Switch the CLI to this account" not in labels
+    assert "Verify in browser" in labels and "Switch to this account" not in labels
     next(item for item in menu.items if item.text == "Verify in browser").command()
     assert opened == ["https://accounts.google.com/verify"]
     menu.destroy()

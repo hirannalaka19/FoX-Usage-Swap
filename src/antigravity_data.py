@@ -21,6 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
+import antigravity_login
 import error_log
 import gemini_api
 import gemini_store
@@ -31,7 +32,7 @@ TARGETS = ("all", "app", "ide", "cli", "plugin")
 TARGET_LABELS = {"all": "every Antigravity host", "app": "Antigravity App", "ide": "Antigravity IDE",
                  "cli": "Antigravity CLI", "plugin": "Antigravity plugin"}
 HOST_NAMES = {"app": "App", "ide": "IDE", "cli": "CLI", "plugin": "Plugin"}
-SWITCHABLE = ("cli",)            # a switch rewrites ~/.gemini, the CLI's login; the app keeps its own
+SWITCHABLE = ("app", "cli")      # app: Antigravity's own login (antigravity_login); cli: ~/.gemini
 WINDOW_KINDS = {"5h": ("five_hour", "5-hour"), "weekly": ("seven_day", "Weekly")}
 DISABLED_SUFFIX = "-disabled"
 TIER_PLANS = {"free": ("Free", "gemini_free"), "pro": ("Pro", "gemini_pro"), "ultra": ("Ultra", "gemini_ultra")}
@@ -428,6 +429,11 @@ class Loader:
 
 def start_login() -> None:
     """Open Antigravity so the user can add an account by signing in there; FoX then picks it up."""
+    open_antigravity()
+
+
+def open_antigravity() -> None:
+    """Start the Antigravity app. Raises AmError when it is not installed or will not start."""
     import os
     import subprocess
     from pathlib import Path
@@ -448,9 +454,29 @@ def delete(account: AgAccount, forget: Callable[[str], None] = gemini_store.dele
     forget(account.email)
 
 
-def switch(account: AgAccount, target: str = "all", *, refresh_token=None, record_for=None, apply=None) -> None:
-    """Sign the Antigravity CLI in with this account: refresh its login, then write it into ~/.gemini.
-    The Antigravity app keeps its own sign-in and is not changed."""
+def _working_login(record: dict, email: str, refresh_token, candidates, adopt) -> tuple[dict, str, int]:
+    """The first of the account's logins Google renews: (that login, access token, expires in)."""
+    tokens = candidates(record)
+    if not tokens:
+        raise AmError("This account has no saved login. Add it again with + and Sign in with Google.")
+    last: Exception | None = None
+    for token in tokens:
+        try:
+            access, expires = refresh_token(token["refresh_token"])
+        except gemini_api.GeminiApiError as exc:
+            last = exc
+            continue
+        if token is not tokens[0]:
+            adopt(email, token)
+        return token, access, expires
+    raise AmError(str(last))
+
+
+def switch(account: AgAccount, target: str = "app", *, refresh_token=None, record_for=None, apply=None,
+           apply_app=None, candidates=None, adopt=None) -> None:
+    """Sign Antigravity in with this account. "app": rewrite Antigravity's own login (the app and
+    its command line share it; Antigravity must be closed). Otherwise: write it into ~/.gemini for a
+    standalone Antigravity CLI."""
     refresh_token = refresh_token or gemini_api.refresh_access_token
     record_for = record_for or gemini_store.record_for
     apply = apply or gemini_store.apply_switch
@@ -461,6 +487,15 @@ def switch(account: AgAccount, target: str = "all", *, refresh_token=None, recor
     record = record_for(account.email)
     if not isinstance(record, dict):
         raise AmError("This Gemini account is no longer in the store.")
+    if target == "app":
+        token, access, expires = _working_login(record, account.email, refresh_token,
+                                                candidates or gemini_store.login_candidates,
+                                                adopt or gemini_store.adopt_token)
+        try:
+            (apply_app or antigravity_login.switch_app)(account.email, access, token["refresh_token"], expires)
+        except antigravity_login.AppLoginError as exc:
+            raise AmError(str(exc)) from None
+        return
     token = record.get("token") if isinstance(record.get("token"), dict) else {}
     saved = token.get("refresh_token")
     if not isinstance(saved, str) or not saved:
