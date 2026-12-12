@@ -1,0 +1,93 @@
+"""Signing a Gemini account in with the browser (Google's loopback OAuth flow).
+
+No test talks to Google: the browser is a fake that calls FoX's local callback
+the way Google's redirect would, and the code exchange and quota are fakes.
+"""
+
+import base64
+import json
+import sys
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import gemini_login  # noqa: E402
+import gemini_store  # noqa: E402
+
+
+def id_token(email):
+    payload = base64.urlsafe_b64encode(json.dumps({"email": email}).encode()).decode().rstrip("=")
+    return f"head.{payload}.sig"
+
+
+def test_the_sign_in_page_asks_for_offline_access_with_antigravitys_scopes():
+    url = gemini_login.auth_url("http://127.0.0.1:5000/oauth-callback", "st4te")
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+    assert url.startswith("https://accounts.google.com/o/oauth2/v2/auth?")
+    assert query["redirect_uri"] == ["http://127.0.0.1:5000/oauth-callback"] and query["state"] == ["st4te"]
+    assert query["access_type"] == ["offline"] and query["prompt"] == ["consent"]
+    assert "https://www.googleapis.com/auth/cloud-platform" in query["scope"][0].split()
+    assert query["client_id"][0].endswith(".apps.googleusercontent.com")
+
+
+def test_the_email_is_read_from_the_id_token():
+    assert gemini_login.email_from_id_token(id_token("New@Example.com")) == "new@example.com"
+    with pytest.raises(gemini_login.GeminiLoginError):
+        gemini_login.email_from_id_token("not-a-token")
+
+
+def browser_that(answer):
+    """A fake browser: instead of showing Google, it calls FoX's callback with `answer(state)`."""
+    def open_browser(url):
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        redirect, state = query["redirect_uri"][0], query["state"][0]
+        with urllib.request.urlopen(f"{redirect}?{urllib.parse.urlencode(answer(state))}", timeout=5) as resp:
+            assert resp.status == 200
+        return True
+    return open_browser
+
+
+def test_sign_in_adds_the_account_with_its_login_and_fresh_quota():
+    exchanged = []
+
+    def exchange(code, redirect_uri):
+        exchanged.append((code, redirect_uri.startswith("http://127.0.0.1:")))
+        return {"access_token": "acc", "refresh_token": "ref", "id_token": id_token("new@example.com"),
+                "expires_in": 3600, "token_type": "Bearer"}
+
+    email = gemini_login.sign_in(open_browser=browser_that(lambda state: {"state": state, "code": "c0de"}),
+                                 exchange=exchange, fetch=lambda access, project=None: {"subscription_tier": "pro"},
+                                 timeout=5)
+    assert email == "new@example.com" and exchanged == [("c0de", True)]
+    record = gemini_store.record_for("new@example.com")
+    assert record["token"]["refresh_token"] == "ref" and record["quota"]["subscription_tier"] == "pro"
+
+
+def test_a_callback_with_the_wrong_state_is_refused():
+    with pytest.raises(gemini_login.GeminiLoginError, match="did not match"):
+        gemini_login.sign_in(open_browser=browser_that(lambda state: {"state": "forged", "code": "c"}),
+                             exchange=lambda c, r: pytest.fail("must not exchange"), timeout=5)
+
+
+def test_a_cancelled_sign_in_says_so():
+    with pytest.raises(gemini_login.GeminiLoginError, match="access_denied"):
+        gemini_login.sign_in(open_browser=browser_that(lambda state: {"state": state, "error": "access_denied"}),
+                             exchange=lambda c, r: pytest.fail("must not exchange"), timeout=5)
+
+
+def test_a_sign_in_nobody_finishes_times_out():
+    with pytest.raises(gemini_login.GeminiLoginError, match="not finished"):
+        gemini_login.sign_in(open_browser=lambda url: True, exchange=lambda c, r: {}, timeout=0.3)
+
+
+def test_signing_in_again_makes_the_new_login_the_stored_one():
+    gemini_store.add_login("a@b.com", {"refresh_token": "old"}, {})
+    gemini_store.add_login("A@b.com", {"refresh_token": "new"}, {"subscription_tier": "pro"})
+    record = gemini_store.record_for("a@b.com")
+    assert record["token"]["refresh_token"] == "new"
+    assert [t["refresh_token"] for t in record["other_logins"]] == ["old"]
+    assert record["quota"]["subscription_tier"] == "pro"

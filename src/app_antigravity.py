@@ -13,10 +13,12 @@ from __future__ import annotations
 import math
 import threading
 import tkinter as tk
+import webbrowser
 from datetime import datetime, timezone
 
 import ag_auto
 import antigravity_data as ag
+import gemini_login
 import in_use
 import ui_theme as t
 import view
@@ -24,7 +26,7 @@ from antigravity_data import AgAccount, AgState
 from cswap_actions import SwitchResult
 from cswap_data import recommend
 from error_log import log_exception
-from app_actions import ICON_DELETE, ICON_MAIL, ICON_SWITCH
+from app_actions import ICON_DELETE, ICON_KEY, ICON_MAIL, ICON_SWITCH
 from app_list import ICON_ADD
 from ui_ag_card import AgCardView, AntigravityCard, AntigravityRow, uses
 from ui_card import CardActions
@@ -65,6 +67,7 @@ class AntigravityMixin:
     ag_message: tk.Canvas | None = None
     ag_loading = False
     ag_switching = False
+    ag_signing_in = False
     last_ag_switch_at: datetime | None = None
 
     # ----- loading -----
@@ -186,7 +189,7 @@ class AntigravityMixin:
                     "This account is not in FoX's list yet, so its quota is unknown. "
                     "Its quota appears once Antigravity has it open.")
         if not state.accounts and not self.query:
-            return "No Gemini accounts yet", "Press + and sign into Antigravity to add one."
+            return "No Gemini accounts yet", "Press + and sign in with Google to add one."
         return None
 
     def _draw_ag_message(self, title: str, detail: str) -> tk.Canvas:
@@ -328,6 +331,9 @@ class AntigravityMixin:
         items: list[MenuItem] = []
         if not already_on(self.antigravity, acct, target) and not acct.blocked:
             items.append(MenuItem(ICON_SWITCH, "Switch to this account", lambda: self._ask_ag_switch(acct), t.BRAND))
+        if acct.verify_url:
+            link = acct.verify_url
+            items.append(MenuItem(ICON_KEY, "Verify in browser", lambda: webbrowser.open(link), t.BRAND))
         items += [
             MenuItem(ICON_ADD, "Add a Gemini account…", self._ask_add_gemini),
             MenuItem(ICON_MAIL, "Copy email", lambda: self._copy(acct.email)),
@@ -340,7 +346,7 @@ class AntigravityMixin:
         hosts = state.hosts_of(acct) if state else ()
         still = (f" {uses(hosts)} it now and stays signed in until you switch." if hosts else "")
         body = (f"FoX forgets {acct.email} and its saved login.{still} Antigravity is not signed out. "
-                "You can add it again by signing into it in Antigravity.")
+                "You can add it again with + and Sign in with Google.")
         self._dialog(title=f"Remove {acct.name}?", body=body, confirm="Remove", danger=True,
                      on_confirm=lambda _v: self._remove_gemini(acct))
 
@@ -351,11 +357,28 @@ class AntigravityMixin:
         self._background("gemini remove", work)
 
     def _ask_add_gemini(self) -> None:
-        """Open Antigravity so the user can sign a Google account in; FoX then picks it up."""
-        if self._login_busy():
+        """Add a Gemini account by signing it in with the browser (see gemini_login)."""
+        if self.ag_signing_in:
+            self.toast.show("A Google sign-in is already open in your browser", "info")
             return
-        body = ("Antigravity opens. Sign in there with the Google account you want to use for Gemini "
-                "(or switch to it). FoX picks it up and it shows up here. Nothing else is switched.")
-        self._dialog(title="Add a Gemini account", body=body, confirm="Open Antigravity",
-                     on_confirm=lambda _v: self._start_login(
-                         ag.start_login, done="Sign in inside Antigravity; FoX will pick the account up"))
+        body = ("Your browser opens Google's sign-in page. Choose or sign in to the Google account you "
+                "use for Gemini and allow access. FoX adds it here with its limits. Nothing is switched.")
+        self._dialog(title="Add a Gemini account", body=body, confirm="Sign in with Google",
+                     on_confirm=lambda _v: self._sign_in_gemini(),
+                     other=("Open Antigravity", lambda: self._start_login(
+                         ag.start_login, done="Sign in inside Antigravity, then add the account here")))
+
+    def _sign_in_gemini(self) -> None:
+        """Browser sign-in in a worker thread; the result comes back as a toast and a refresh."""
+        self.ag_signing_in = True
+        self.toast.show("Finish the Google sign-in in your browser", "info")
+
+        def work() -> SwitchResult:
+            try:
+                email = gemini_login.sign_in()
+            except gemini_login.GeminiLoginError as exc:
+                return SwitchResult(False, str(exc))
+            finally:
+                self.ag_signing_in = False
+            return SwitchResult(True, f"Added {email}")
+        self._background("gemini sign-in", work)

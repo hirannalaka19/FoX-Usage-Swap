@@ -6,6 +6,16 @@ All notable changes to FoX Usage Swap. The format follows
 
 ## [Unreleased]
 
+### Added
+- Sign in with Google: + > Gemini account opens Google's sign-in page in your browser and adds the
+  account with its limits. Antigravity no longer has to be signed in with it first.
+- An account Google refuses now says why (verify the account, not eligible, region, suspended), and
+  when Google asks for verification the card's menu has **Verify in browser**.
+
+### Fixed
+- Gemini quotas are read from the daily server Antigravity uses, with its sandbox as the fallback.
+  The production server is no longer asked: it reports different, wrong numbers.
+
 ## [1.3.2] - 2026-12-09
 
 ### Fixed

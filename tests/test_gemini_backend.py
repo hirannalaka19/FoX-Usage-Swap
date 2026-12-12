@@ -112,9 +112,10 @@ def test_the_other_host_is_asked_when_the_daily_one_is_busy():
     def poster(url, token, payload):
         host = url.split("/v1internal")[0]
         hosts.append(host)
-        return gemini_api.Response(503 if "daily" in host else 200, "{}")
+        return gemini_api.Response(503 if host == "https://daily-cloudcode-pa.googleapis.com" else 200, "{}")
     gemini_api.fetch_quota("access", poster)
-    assert hosts[:2] == ["https://daily-cloudcode-pa.googleapis.com", "https://cloudcode-pa.googleapis.com"]
+    assert hosts[:2] == ["https://daily-cloudcode-pa.googleapis.com",
+                         "https://daily-cloudcode-pa.sandbox.googleapis.com"]
 
 
 def test_free_and_ultra_tiers_are_recognised():
@@ -278,3 +279,53 @@ def test_a_refused_refresh_names_googles_reason_but_not_the_token():
     with pytest.raises(gemini_api.GeminiApiError) as err:
         gemini_api.refresh_access_token("secret-refresh", poster_form=lambda: resp)
     assert "invalid_grant" in str(err.value) and "secret-refresh" not in str(err.value)
+
+
+def test_quota_falls_back_to_the_daily_sandbox_not_production():
+    # Production reports different (wrong) Gemini numbers for the same account, so it is never asked.
+    hosts = []
+    def poster(url, token, payload):
+        host = url.split("/v1internal")[0]
+        hosts.append(host)
+        return gemini_api.Response(503 if host == "https://daily-cloudcode-pa.googleapis.com" else 200, "{}")
+    gemini_api.fetch_quota("access", poster)
+    assert "https://cloudcode-pa.googleapis.com" not in hosts
+    assert "https://daily-cloudcode-pa.sandbox.googleapis.com" in hosts
+
+
+@pytest.mark.parametrize("body,reason", [
+    ({"error": {"status": "PERMISSION_DENIED", "message": "VALIDATION_REQUIRED: verify your account"}},
+     "Google wants you to verify this account"),
+    ({"error": {"message": "User location is not supported for the API use."}}, "not available in your region"),
+    ({"error": {"message": "This account is not eligible for Antigravity."}}, "not eligible for Antigravity"),
+    ({"error": {"message": "TOS_VIOLATION"}}, "Google has suspended this account"),
+    ({"error": {"message": "Something else"}}, "Google refused this account (403)"),
+])
+def test_a_403_keeps_googles_reason(body, reason):
+    poster = fake_poster({"loadCodeAssist": (200, {}), "retrieveUserQuotaSummary": (403, body),
+                          "fetchAvailableModels": (403, body)})
+    quota = gemini_api.fetch_quota("access", poster)
+    assert quota["is_forbidden"] is True and reason in quota["forbidden_reason"]
+
+    import antigravity_data as ag
+    (acct,) = ag.parse_accounts(json.dumps([{"id": "x", "email": "a@b.com", "quota": quota}]))
+    assert reason in acct.blocked
+
+
+def test_googles_verify_link_is_kept_and_nothing_else_is():
+    body = json.dumps({"error": {"message": "VALIDATION_REQUIRED", "details": [{"metadata": {
+        "validation_url": "https://accounts.google.com/signin/continue?sarp=1&scc=1"}}]}})
+    poster = fake_poster({"loadCodeAssist": (200, {}), "retrieveUserQuotaSummary": (403, json.loads(body)),
+                          "fetchAvailableModels": (200, {})})
+    quota = gemini_api.fetch_quota("access", poster)
+    assert quota["verify_url"] == "https://accounts.google.com/signin/continue?sarp=1&scc=1"
+    assert gemini_api.verify_url('see "https://evil.example.com/google.com" now') is None
+    assert gemini_api.verify_url("https://google.com.evil.example/x") is None
+    assert gemini_api.verify_url(r"https://accounts.google.com/a?x=1&y=2") == "https://accounts.google.com/a?x=1&y=2"
+
+    import antigravity_data as ag
+    (acct,) = ag.parse_accounts(json.dumps([{"id": "x", "email": "a@b.com", "quota": quota}]))
+    assert acct.verify_url == quota["verify_url"]
+    tampered = {**quota, "verify_url": "https://evil.example.com/"}       # a store edited by hand
+    (acct,) = ag.parse_accounts(json.dumps([{"id": "x", "email": "a@b.com", "quota": tampered}]))
+    assert acct.verify_url is None
