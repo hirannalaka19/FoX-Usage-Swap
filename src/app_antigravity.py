@@ -1,11 +1,12 @@
 """Gemini accounts in the main window (mixed into the app class).
 
-Gemini accounts are the Google accounts Antigravity (App, IDE, CLI) signs in
+Gemini accounts are the Google accounts Antigravity (the app and the CLI) signs in
 with. They live in their own list next to the Claude ones: auto-switch, alerts,
 the strip and every cswap action only ever see Claude accounts. This mixin loads
 them (on its own thread), filters and draws them, shows the Claude and Gemini
 accounts in use side by side in the summary, adds new ones (by opening Antigravity
-to sign in) and switches between them by rewriting Antigravity's own login.
+to sign in) and switches the Antigravity CLI between them by rewriting its login
+(~/.gemini). The Antigravity app keeps its own sign-in, which FoX only reads.
 """
 
 from __future__ import annotations
@@ -51,11 +52,20 @@ def _noop(*_args: object) -> None:
     return None
 
 
-def already_on(state: AgState | None, acct: AgAccount, target: str) -> bool:
-    """Every host a switch to `target` would change is already signed in with `acct`."""
-    chosen = [h for h in (state.hosts if state else ()) if target in ("all", h.target)]
+def already_on(state: AgState | None, acct: AgAccount) -> bool:
+    """Every program a switch changes (the CLI) is already signed in with `acct`."""
+    chosen = [h for h in (state.hosts if state else ()) if h.target in ag.SWITCHABLE]
     key = acct.email.lower()
     return bool(chosen) and all(h.email is not None and h.email.lower() == key for h in chosen)
+
+
+def switched_note(state: AgState | None, acct: AgAccount) -> str:
+    """What a switch did, and that the Antigravity app keeps its own sign-in."""
+    note = f"Antigravity CLI now uses {acct.name}"
+    app = next((h for h in (state.hosts if state else ()) if h.target == "app" and h.email), None)
+    if app is not None and app.email.lower() != acct.email.lower():
+        note += " (not the app)"
+    return note
 
 
 class AntigravityMixin:
@@ -104,8 +114,11 @@ class AntigravityMixin:
         if decision.action == "switch":
             self.last_ag_switch_at = now
             target = decision.target
-            self._ag_switch_now(target, success=f"Auto-switch: Antigravity now uses {target.email} "
-                                                f"({decision.reason}). Reopen Antigravity if it does not follow.")
+            self._ag_switch_now(target, success=f"Auto-switch: Antigravity CLI now uses {target.email} "
+                                                f"({decision.reason}).")
+        elif decision.action == "manual":
+            self._notify_once(decision.key, f"Antigravity app: {decision.reason}. {decision.target.email} "
+                                            "has room: sign in with it inside the app.")
         elif decision.action == "stuck":
             self._notify_once(decision.key, f"Antigravity auto-switch: {decision.reason}, and no other "
                                             "Gemini account has room right now.")
@@ -132,10 +145,10 @@ class AntigravityMixin:
         return view.sort_ag(found, self.settings.sort, now)
 
     def _ag_card_view(self, acct: AgAccount, now: datetime) -> AgCardView:
-        state, target = self.antigravity, self.settings.ag_target
+        state = self.antigravity
         return AgCardView(
             account=acct, minute=int(now.timestamp() // 60), width=self.card_w,
-            hosts=state.hosts_of(acct) if state else (), target=target,
+            hosts=state.hosts_of(acct) if state else (),
             command=acct.email,
             expanded=self.settings.is_expanded(acct.key) and not self.settings.compact,
             recommended=state is not None and ag.recommend(state, now) is acct,
@@ -187,7 +200,7 @@ class AntigravityMixin:
         if unmanaged and host is not None:
             return (f"Antigravity {host.short} uses {unmanaged}",
                     "This account is not in FoX's list yet, so its quota is unknown. "
-                    "Its quota appears once Antigravity has it open.")
+                    "Press + and sign in with Google with it to see its quota.")
         if not state.accounts and not self.query:
             return "No Gemini accounts yet", "Press + and sign in with Google to add one."
         return None
@@ -233,7 +246,7 @@ class AntigravityMixin:
             hover_bind(c, "best", tip=f"Click to switch Claude to {best.email} (Ctrl+B)")
             c.tag_bind("best", "<ButtonRelease-1>", lambda _e: self._ask_switch(best))
         if ag_best is not None:
-            hover_bind(c, "agbest", tip=f"Click to switch Antigravity to {ag_best.email}")
+            hover_bind(c, "agbest", tip=f"Click to switch the Antigravity CLI to {ag_best.email}")
             c.tag_bind("agbest", "<ButtonRelease-1>", lambda _e: self._ask_ag_switch(ag_best))
         main = self._main_account()
         main_note = f", main account {main.name}" if main else ""
@@ -300,10 +313,8 @@ class AntigravityMixin:
         self._render()
 
     def _ask_ag_switch(self, acct: AgAccount) -> None:
-        state, target = self.antigravity, self.settings.ag_target
-        where = ag.TARGET_LABELS.get(target, target)
-        if already_on(state, acct, target):
-            self.toast.show(f"Antigravity already uses {acct.name}", "info")
+        if already_on(self.antigravity, acct):
+            self.toast.show(f"The Antigravity CLI already uses {acct.name}", "info")
             return
         if acct.blocked:
             self.toast.show(f"{acct.name}: {acct.blocked}", "info")
@@ -311,26 +322,25 @@ class AntigravityMixin:
         if self.ag_switching:
             self.toast.show("A Gemini switch is already in progress", "info")
             return
-        self.toast.show(f"Switching {where} to {acct.name}…", "info")
+        self.toast.show(f"Switching the Antigravity CLI to {acct.name}…", "info")
         self._ag_switch_now(acct)
 
     def _ag_switch_now(self, acct: AgAccount, success: str | None = None) -> None:
         """Switch in the background; the result comes back as a toast (a notification when hidden)."""
-        target = self.settings.ag_target
-        where = ag.TARGET_LABELS.get(target, target)
+        note = success or switched_note(self.antigravity, acct)
         self.ag_switching = True
 
         def work() -> SwitchResult:
-            ag.switch(acct, target)
-            return SwitchResult(True, success or f"{where} now uses {acct.name}")
+            ag.switch(acct, "cli")
+            return SwitchResult(True, note)
 
         self._background("gemini switch", work, kind="ag_switched")
 
     def _open_ag_menu(self, acct: AgAccount, x: int, y: int) -> None:
-        target = self.settings.ag_target
         items: list[MenuItem] = []
-        if not already_on(self.antigravity, acct, target) and not acct.blocked:
-            items.append(MenuItem(ICON_SWITCH, "Switch to this account", lambda: self._ask_ag_switch(acct), t.BRAND))
+        if not already_on(self.antigravity, acct) and not acct.blocked:
+            items.append(MenuItem(ICON_SWITCH, "Switch the CLI to this account", lambda: self._ask_ag_switch(acct),
+                                  t.BRAND))
         if acct.verify_url:
             link = acct.verify_url
             items.append(MenuItem(ICON_KEY, "Verify in browser", lambda: webbrowser.open(link), t.BRAND))

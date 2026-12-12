@@ -31,6 +31,7 @@ TARGETS = ("all", "app", "ide", "cli", "plugin")
 TARGET_LABELS = {"all": "every Antigravity host", "app": "Antigravity App", "ide": "Antigravity IDE",
                  "cli": "Antigravity CLI", "plugin": "Antigravity plugin"}
 HOST_NAMES = {"app": "App", "ide": "IDE", "cli": "CLI", "plugin": "Plugin"}
+SWITCHABLE = ("cli",)            # a switch rewrites ~/.gemini, the CLI's login; the app keeps its own
 WINDOW_KINDS = {"5h": ("five_hour", "5-hour"), "weekly": ("seven_day", "Weekly")}
 DISABLED_SUFFIX = "-disabled"
 TIER_PLANS = {"free": ("Free", "gemini_free"), "pro": ("Pro", "gemini_pro"), "ultra": ("Ultra", "gemini_ultra")}
@@ -124,12 +125,12 @@ class AgState:
         return min(signed_in, key=lambda h: (not h.running, not h.ready), default=None)
 
     def in_use(self) -> AgAccount | None:
-        """The managed account the Antigravity program in use is signed in with."""
+        """The account the Antigravity program in use is signed in with (the app before the CLI)."""
         host = self.current_host()
         return self.by_email(host.email) if host and host.email else None
 
     def unmanaged_email(self) -> str | None:
-        """Email the program in use is signed in with when Antigravity Manager does not have it."""
+        """Email the program in use is signed in with when FoX's list does not have it."""
         host = self.current_host()
         return host.email if host and host.email and self.by_email(host.email) is None else None
 
@@ -356,11 +357,15 @@ def _masked(email: object) -> str:
     return f"{name[:2]}…@{domain}"
 
 
-def _hosts_for(email: str | None, running: bool) -> tuple[Host, ...]:
-    """The account Antigravity is signed in with, as a single host (App)."""
-    if not email:
-        return ()
-    return (Host(target="app", label="Antigravity", email=email, running=running, ready=True),)
+def _hosts_for(app_email: str | None, cli_email: str | None, running: bool) -> tuple[Host, ...]:
+    """The Antigravity app and CLI with the accounts they are signed in with; the app first,
+    so the account it uses counts as the one in use."""
+    hosts = []
+    if app_email:
+        hosts.append(Host(target="app", label="Antigravity App", email=app_email, running=running, ready=True))
+    if cli_email:
+        hosts.append(Host(target="cli", label="Antigravity CLI", email=cli_email, running=False, ready=True))
+    return tuple(hosts)
 
 
 @dataclass
@@ -371,6 +376,7 @@ class Loader:
     can redirect the store and installed-check cleanly; tests also inject these directly."""
     records: Callable[[], list[dict]] = lambda: gemini_store.load_records()
     active: Callable[[], str | None] = lambda: gemini_store.active_email()
+    app_active: Callable[[], str | None] = lambda: gemini_store.app_email()
     running: Callable[[], bool] = lambda: gemini_store.antigravity_running()
     refresh: Callable[[dict], dict | None] = refresh_quota
     save_quota: Callable[[str, dict], None] = lambda email, quota: gemini_store.save_quota(email, quota)
@@ -390,7 +396,7 @@ class Loader:
             accounts = parse_accounts(json.dumps(records))
         except AmError as exc:
             return AgState((), (), now, str(exc))
-        hosts = _hosts_for(self.active(), self.running())
+        hosts = _hosts_for(self.app_active(), self.active(), self.running())
         return AgState(with_hosts(accounts, hosts), hosts, now, note)
 
     def _maybe_refresh(self, records: list[dict]) -> str | None:
@@ -438,7 +444,8 @@ def delete(account: AgAccount, forget: Callable[[str], None] = gemini_store.dele
 
 
 def switch(account: AgAccount, target: str = "all", *, refresh_token=None, record_for=None, apply=None) -> None:
-    """Make Antigravity use this account: refresh its login, then write it into ~/.gemini."""
+    """Sign the Antigravity CLI in with this account: refresh its login, then write it into ~/.gemini.
+    The Antigravity app keeps its own sign-in and is not changed."""
     refresh_token = refresh_token or gemini_api.refresh_access_token
     record_for = record_for or gemini_store.record_for
     apply = apply or gemini_store.apply_switch

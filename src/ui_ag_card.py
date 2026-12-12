@@ -38,7 +38,6 @@ class AgCardView:
     minute: int
     width: int
     hosts: tuple[Host, ...] = ()      # Antigravity programs signed in with this account
-    target: str = "all"               # where a switch applies
     command: str = ""
     expanded: bool = False
     recommended: bool = False         # the Gemini account with the most room, not in use

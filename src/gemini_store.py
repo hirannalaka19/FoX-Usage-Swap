@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 TOKEN_KEYS = ("access_token", "refresh_token", "id_token", "token_type")
+APP_LOGIN_KEY = "agy.onboarding.lastLoginUsername"      # the Antigravity app's own sign-in, in app_storage.json
 CREATE_NO_WINDOW = 0x08000000
 
 
@@ -35,6 +36,12 @@ def accounts_dir() -> Path:
 
 def gemini_dir() -> Path:
     return Path.home() / ".gemini"
+
+
+def antigravity_app_dir() -> Path:
+    """The Antigravity app's own settings folder (its sign-in is kept apart from ~/.gemini)."""
+    base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+    return Path(base) / "Antigravity"
 
 
 def tools_accounts_dir() -> Path:
@@ -114,8 +121,15 @@ def _seed_from_tools(dest: Path) -> None:
             _write_json(dest / f"{_slug(email)}.json", record)
 
 
+def app_email() -> str | None:
+    """The account the Antigravity app is signed in with, from its own app_storage.json."""
+    data = _read_json(antigravity_app_dir() / "app_storage.json")
+    name = data.get(APP_LOGIN_KEY) if isinstance(data, dict) else None
+    return name.strip().lower() if isinstance(name, str) and "@" in name else None
+
+
 def active_email() -> str | None:
-    """The account Antigravity is signed in with now, from ~/.gemini/google_accounts.json."""
+    """The account the Antigravity CLI is signed in with now, from ~/.gemini/google_accounts.json."""
     data = _read_json(gemini_dir() / "google_accounts.json")
     active = data.get("active") if isinstance(data, dict) else None
     return active.strip().lower() if isinstance(active, str) and "@" in active else None
