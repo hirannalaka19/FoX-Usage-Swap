@@ -18,8 +18,9 @@ All notable changes to FoX Usage Swap. The format follows
 
 ### Fixed
 - The "in use" Gemini account was the CLI's, not the Antigravity app's. FoX now reads the account
-  the app is signed in with, lists the app and the CLI separately, and counts the app's account as
-  the one in use.
+  the app is signed in with and counts it as the one in use. When Antigravity shares the app's
+  sign-in with its command line (its unified session), the old `~/.gemini` login is no longer shown
+  as a second "CLI" account, and no switch is offered that would change nothing.
 - Gemini auto-switch no longer switches the CLI over and over when the app's account fills up; it
   tells you once which account to sign in with inside the app.
 - A removed Gemini account came back within a minute: FoX copied it in again from Antigravity

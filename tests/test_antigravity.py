@@ -195,7 +195,7 @@ def account_record(name="design", **extra):
 
 
 def make_loader(records, *, active="design@example.com", app="design@example.com", running=True, refresh=None,
-                fail=False, calls=None, clock=None):
+                fail=False, calls=None, clock=None, unified=False):
     def do_refresh(record):
         if calls is not None:
             calls.append(record["email"])
@@ -204,6 +204,7 @@ def make_loader(records, *, active="design@example.com", app="design@example.com
         return refresh if refresh is not None else {"subscription_tier": "ultra", "raw_tier": "g1-ultra-tier",
                                                     "is_forbidden": False, "quota_groups": [], "models": []}
     return ag.Loader(records=lambda: [dict(r) for r in records], active=lambda: active, app_active=lambda: app,
+                     unified=lambda: unified,
                      running=lambda: running, refresh=do_refresh, save_quota=lambda e, q: None,
                      installed=lambda: True, clock=clock or (lambda: 0.0))
 
@@ -220,6 +221,29 @@ def test_the_card_shows_the_account_the_antigravity_app_uses_not_the_clis():
                                                            ("cli", "research@example.com")]
     assert state.current_host().target == "app" and state.in_use().name == "Design"
     assert state.by_email("research@example.com").hosts == ("cli",)
+
+
+def test_with_a_unified_session_the_old_dot_gemini_login_is_not_shown():
+    state = make_loader([account_record("design"), account_record("research")], active="research@example.com",
+                        app="design@example.com", unified=True)()
+    assert [(h.target, h.email) for h in state.hosts] == [("app", "design@example.com")]
+    assert state.in_use().name == "Design" and state.by_email("research@example.com").hosts == ()
+
+
+def test_without_a_program_a_switch_can_change_it_says_where_to_sign_in(make_app, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ag, "switch", lambda acct, target: calls.append(acct.id))
+    hosts = ag._hosts_for("design@example.com", None, True)
+    accounts = ag.parse_accounts(json.dumps([raw_account("design"), raw_account("research")]))
+    app = ag_app(make_app, state=AgState(ag.with_hosts(accounts, hosts), hosts, NOW))
+    research = app.antigravity.by_email("research@example.com")
+    app._open_ag_menu(research, 100, 100)
+    labels, menu = menu_labels(app)
+    assert "Switch the CLI to this account" not in labels and "Remove account…" in labels
+    menu.destroy()
+    app._ask_ag_switch(research)
+    app.root.update()
+    assert calls == [] and "inside the Antigravity app" in base.toast_text(app)
 
 
 def test_without_an_app_login_the_clis_account_is_in_use():
@@ -706,8 +730,9 @@ def test_best_next_shows_in_the_summary_and_on_the_card(make_app, monkeypatch):
     items = app.summary.find_withtag("agbest")
     x1, y1, x2, y2 = app.summary.bbox(items[-1])
     app._ask_ag_switch(research)                          # what clicking BEST NEXT runs
-    base_pump(app, lambda: calls)
-    assert calls == ["id-research"] and x2 > x1 and y2 > y1
+    app.root.update()
+    assert x2 > x1 and y2 > y1
+    assert calls == [] and "Sign in with Research inside the Antigravity app" in base.toast_text(app)
 
 
 # ---------- the strip and the tray tooltip ----------

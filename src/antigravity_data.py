@@ -357,9 +357,13 @@ def _masked(email: object) -> str:
     return f"{name[:2]}…@{domain}"
 
 
-def _hosts_for(app_email: str | None, cli_email: str | None, running: bool) -> tuple[Host, ...]:
+def _hosts_for(app_email: str | None, cli_email: str | None, running: bool,
+               unified: bool = False) -> tuple[Host, ...]:
     """The Antigravity app and CLI with the accounts they are signed in with; the app first,
-    so the account it uses counts as the one in use."""
+    so the account it uses counts as the one in use. With a unified session the app's sign-in
+    is the only one: the ~/.gemini login is then left over and not shown."""
+    if unified and app_email:
+        cli_email = None
     hosts = []
     if app_email:
         hosts.append(Host(target="app", label="Antigravity App", email=app_email, running=running, ready=True))
@@ -377,6 +381,7 @@ class Loader:
     records: Callable[[], list[dict]] = lambda: gemini_store.load_records()
     active: Callable[[], str | None] = lambda: gemini_store.active_email()
     app_active: Callable[[], str | None] = lambda: gemini_store.app_email()
+    unified: Callable[[], bool] = lambda: gemini_store.unified_session()
     running: Callable[[], bool] = lambda: gemini_store.antigravity_running()
     refresh: Callable[[dict], dict | None] = refresh_quota
     save_quota: Callable[[str, dict], None] = lambda email, quota: gemini_store.save_quota(email, quota)
@@ -396,7 +401,7 @@ class Loader:
             accounts = parse_accounts(json.dumps(records))
         except AmError as exc:
             return AgState((), (), now, str(exc))
-        hosts = _hosts_for(self.app_active(), self.active(), self.running())
+        hosts = _hosts_for(self.app_active(), self.active(), self.running(), self.unified())
         return AgState(with_hosts(accounts, hosts), hosts, now, note)
 
     def _maybe_refresh(self, records: list[dict]) -> str | None:

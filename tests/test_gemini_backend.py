@@ -184,6 +184,12 @@ def test_the_antigravity_apps_own_sign_in_is_read_from_its_storage():
     assert gemini_store.app_email() is None
 
 
+def test_a_unified_session_is_told_by_antigravitys_marker_file():
+    assert not gemini_store.unified_session()
+    _write(gemini_store.gemini_dir() / "antigravity-unified-session", "")
+    assert gemini_store.unified_session()
+
+
 def test_save_quota_keeps_the_token():
     _write(gemini_store.accounts_dir() / "a@b.com.json",
            {"id": "1", "email": "a@b.com", "token": {"refresh_token": "r"}, "quota": {}})
