@@ -126,18 +126,20 @@ Without Antigravity nothing changes.
   have their own badge: Free, Pro (Gemini blue) and Ultra (Gemini violet).
 - **Gemini now**, under the Claude summary, has the Gemini account in use, the **best next** one
   (not in use, most room left; click it to switch the CLI to it) and the Antigravity program it is
-  signed in to. When the Antigravity app is signed in, its account is the one in use; the CLI can
-  use a different one, and each card says which of them (App, CLI) uses it.
+  signed in to. When the Antigravity app is signed in, its account is the one in use. Current
+  Antigravity shares the app's sign-in with its command line, so FoX shows one account in use; only
+  a standalone Antigravity CLI with its own login (in `~/.gemini`) is listed separately as CLI.
 - **All / VSCode / Antigravity** above the search box filters the list: VSCode for Claude accounts,
   Antigravity for Gemini accounts. The same choice is in Settings > Look > Accounts to list. In
   All, the Claude account in use and the Gemini account in use are the first two cards.
 - Each Gemini card shows the 5-hour and weekly quota, IN USE when an Antigravity program is signed
   in with it, BEST NEXT, and **Models**: the models the account can use with what is left of each,
   and the ones that are not part of its plan.
-- **Switch the CLI to this account** writes that account's login into `~/.gemini`, where the
-  Antigravity CLI reads it. The Antigravity app keeps its own sign-in: to change the app's account,
-  sign out and back in inside the app, and FoX follows. The account's email is shown on the card,
-  with a copy button.
+- **Switch the CLI to this account** (shown only when a standalone Antigravity CLI is signed in)
+  writes that account's login into `~/.gemini`, where that CLI reads it. FoX cannot change the
+  Antigravity app's sign-in: to use another account there, sign out and back in inside the app, and
+  FoX follows. Clicking a switch when only the app is signed in tells you which account to sign in
+  with. The account's email is shown on the card, with a copy button.
 - **Add**: press + and choose **Gemini account** (or + straight away when the filter is on
   Antigravity), then **Sign in with Google**. Your browser opens Google's sign-in page; choose the
   account and allow access. Google sends the browser back to a one-time address on your PC that only

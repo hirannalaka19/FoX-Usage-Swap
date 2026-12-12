@@ -128,6 +128,12 @@ def app_email() -> str | None:
     return name.strip().lower() if isinstance(name, str) and "@" in name else None
 
 
+def unified_session() -> bool:
+    """Antigravity shares the app's sign-in with its command line (its marker file is there).
+    The ~/.gemini login is then a leftover that no Antigravity program uses."""
+    return (gemini_dir() / "antigravity-unified-session").exists()
+
+
 def active_email() -> str | None:
     """The account the Antigravity CLI is signed in with now, from ~/.gemini/google_accounts.json."""
     data = _read_json(gemini_dir() / "google_accounts.json")

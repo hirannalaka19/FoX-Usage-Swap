@@ -59,6 +59,11 @@ def already_on(state: AgState | None, acct: AgAccount) -> bool:
     return bool(chosen) and all(h.email is not None and h.email.lower() == key for h in chosen)
 
 
+def can_switch(state: AgState | None) -> bool:
+    """A program FoX can switch (the CLI, through ~/.gemini) is signed in."""
+    return any(h.target in ag.SWITCHABLE for h in (state.hosts if state else ()))
+
+
 def switched_note(state: AgState | None, acct: AgAccount) -> str:
     """What a switch did, and that the Antigravity app keeps its own sign-in."""
     note = f"Antigravity CLI now uses {acct.name}"
@@ -246,7 +251,8 @@ class AntigravityMixin:
             hover_bind(c, "best", tip=f"Click to switch Claude to {best.email} (Ctrl+B)")
             c.tag_bind("best", "<ButtonRelease-1>", lambda _e: self._ask_switch(best))
         if ag_best is not None:
-            hover_bind(c, "agbest", tip=f"Click to switch the Antigravity CLI to {ag_best.email}")
+            hover_bind(c, "agbest", tip=f"Click to switch the Antigravity CLI to {ag_best.email}"
+                       if can_switch(self.antigravity) else f"Best next: sign in with {ag_best.email} inside the Antigravity app")
             c.tag_bind("agbest", "<ButtonRelease-1>", lambda _e: self._ask_ag_switch(ag_best))
         main = self._main_account()
         main_note = f", main account {main.name}" if main else ""
@@ -313,6 +319,9 @@ class AntigravityMixin:
         self._render()
 
     def _ask_ag_switch(self, acct: AgAccount) -> None:
+        if not can_switch(self.antigravity):
+            self.toast.show(f"Sign in with {acct.name} inside the Antigravity app", "info")
+            return
         if already_on(self.antigravity, acct):
             self.toast.show(f"The Antigravity CLI already uses {acct.name}", "info")
             return
@@ -338,7 +347,7 @@ class AntigravityMixin:
 
     def _open_ag_menu(self, acct: AgAccount, x: int, y: int) -> None:
         items: list[MenuItem] = []
-        if not already_on(self.antigravity, acct) and not acct.blocked:
+        if can_switch(self.antigravity) and not already_on(self.antigravity, acct) and not acct.blocked:
             items.append(MenuItem(ICON_SWITCH, "Switch the CLI to this account", lambda: self._ask_ag_switch(acct),
                                   t.BRAND))
         if acct.verify_url:
