@@ -329,3 +329,31 @@ def test_googles_verify_link_is_kept_and_nothing_else_is():
     tampered = {**quota, "verify_url": "https://evil.example.com/"}       # a store edited by hand
     (acct,) = ag.parse_accounts(json.dumps([{"id": "x", "email": "a@b.com", "quota": tampered}]))
     assert acct.verify_url is None
+
+
+# ---------- a removed account stays removed ----------
+
+def test_a_removed_account_is_not_copied_back_from_the_managers_leftovers():
+    _write(gemini_store.tools_accounts_dir() / "one.json",
+           {"id": "1", "email": "Gone@b.com", "token": {"refresh_token": "r1"}, "quota": {}})
+    assert [r["email"] for r in gemini_store.load_records()] == ["Gone@b.com"]
+    gemini_store.delete_record("Gone@b.com")
+    assert gemini_store.load_records() == []
+    assert gemini_store.load_records() == []                          # and not on the next load either
+
+
+def test_a_removed_account_is_not_picked_up_again_from_the_signed_in_login():
+    _sign_in_antigravity("gone@b.com", "cli")
+    assert [r["email"] for r in gemini_store.load_records()] == ["gone@b.com"]
+    gemini_store.delete_record("gone@b.com")
+    assert gemini_store.load_records() == []
+
+
+def test_signing_in_again_brings_a_removed_account_back():
+    _write(gemini_store.tools_accounts_dir() / "one.json",
+           {"id": "1", "email": "back@b.com", "token": {"refresh_token": "r1"}, "quota": {}})
+    gemini_store.load_records()
+    gemini_store.delete_record("back@b.com")
+    gemini_store.add_login("back@b.com", {"refresh_token": "fresh"}, {})
+    (record,) = gemini_store.load_records()
+    assert record["email"] == "back@b.com" and record["token"]["refresh_token"] == "fresh"

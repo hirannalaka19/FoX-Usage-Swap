@@ -87,15 +87,30 @@ def _slug(email: str) -> str:
     return "".join(c if c.isalnum() or c in "@.-_" else "_" for c in email.lower())
 
 
+def removed_path() -> Path:
+    return data_dir() / "removed.json"
+
+
+def removed_emails() -> set[str]:
+    """Accounts the user removed: never copied back in from elsewhere until signed in again."""
+    data = _read_json(removed_path())
+    return {e.lower() for e in data if isinstance(e, str)} if isinstance(data, list) else set()
+
+
+def _set_removed(emails: set[str]) -> None:
+    _write_json(removed_path(), sorted(emails))
+
+
 def _seed_from_tools(dest: Path) -> None:
-    """First run: copy any accounts Antigravity Manager left behind into our store."""
+    """Copy accounts Antigravity Manager left behind into our store, except ones the user removed."""
     source = tools_accounts_dir()
     if not source.is_dir():
         return
+    removed = removed_emails()
     for path in source.glob("*.json"):
         record = _read_json(path)
         email = _record_email(record)
-        if email is not None and not (dest / f"{_slug(email)}.json").exists():
+        if email is not None and email not in removed and not (dest / f"{_slug(email)}.json").exists():
             _write_json(dest / f"{_slug(email)}.json", record)
 
 
@@ -120,7 +135,7 @@ def _active_login() -> dict | None:
 def _merge_active(dest: Path) -> None:
     """Add or update the account Antigravity is signed in with, keeping its stored quota."""
     login = _active_login()
-    if login is None:
+    if login is None or login["email"] in removed_emails():
         return
     path = dest / f"{_slug(login['email'])}.json"
     existing = _read_json(path)
@@ -224,6 +239,9 @@ def add_login(email: str, token: dict, quota: dict) -> None:
     email = email.strip().lower()
     path = accounts_dir() / f"{_slug(email)}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
+    removed = removed_emails()
+    if email in removed:                     # signing in again is how a removed account comes back
+        _set_removed(removed - {email})
     record = _read_json(path)
     if not isinstance(record, dict):
         record = {"id": email, "email": email, "name": email.split("@")[0], "disabled": False,
@@ -239,7 +257,9 @@ def add_login(email: str, token: dict, quota: dict) -> None:
 
 
 def delete_record(email: str) -> None:
-    """Forget an account. Does not sign Antigravity out; it only drops our copy."""
+    """Forget an account. Does not sign Antigravity out; it only drops our copy, and remembers the
+    removal so the account is not copied back in from the manager's leftovers or ~/.gemini."""
+    _set_removed(removed_emails() | {email.strip().lower()})
     (accounts_dir() / f"{_slug(email)}.json").unlink(missing_ok=True)
 
 
