@@ -24,6 +24,7 @@ import antigravity_live
 import gemini_login
 import gemini_store
 import in_use
+import toasts
 import ui_theme as t
 import view
 from antigravity_data import AgAccount, AgState
@@ -32,7 +33,7 @@ from cswap_data import recommend
 from error_log import log_exception
 from app_actions import ICON_DELETE, ICON_KEY, ICON_MAIL, ICON_SWITCH
 from app_list import ICON_ADD
-from ui_ag_card import AgCardView, AntigravityCard, AntigravityRow, uses
+from ui_ag_card import SIGN_IN_PROBLEM, AgCardView, AntigravityCard, AntigravityRow, uses
 from ui_card import CardActions
 from ui_details import DetailActions
 from ui_now import CARD_H, draw_now_card
@@ -77,6 +78,14 @@ def switched_note(target: str, acct: AgAccount, sign_in: bool = False) -> str:
     return f"Antigravity now uses {acct.name}" if target == "app" else f"Antigravity CLI now uses {acct.name}"
 
 
+def manual_note(decision: ag_auto.AgDecision, live: bool) -> str:
+    """What the notification says when a switch is the user's click: why, where to, and what to expect."""
+    target = decision.target
+    after = "" if live else " FoX asks you to close Antigravity first."
+    sign_in = f" {target.name} needs a new sign-in first." if target.needs_sign_in else ""
+    return f"Antigravity: {decision.reason}.\n{target.email} has room. Switch now?{after}{sign_in}"
+
+
 class AntigravityMixin:
     """Expects the app to provide: root, ui, s, fonts, shapes, settings, services, results, rows,
     inner, card_w, margin, query, toast, _focus_mode(), _render(), _save_settings(), _copy(), _background()."""
@@ -119,19 +128,42 @@ class AntigravityMixin:
             return
         now = datetime.now(timezone.utc)
         decision = ag_auto.decide(self.antigravity, now, float(self.settings.ag_auto_switch_pct),
-                                  self.last_ag_switch_at)
+                                  self.last_ag_switch_at, self.settings.ag_auto_limit)
         if decision.action == "switch":
             self.last_ag_switch_at = now
             target = decision.target
             self._ag_switch_now(target, success=f"Auto-switch: Antigravity now uses {target.email} "
                                                 f"({decision.reason}).")
         elif decision.action == "manual":
-            how = "" if antigravity_live.follows_login() else "close Antigravity, then "
-            self._notify_once(decision.key, f"Antigravity: {decision.reason}. {decision.target.email} has room: "
-                                            f"{how}press Switch on it in FoX.")
+            self._notify_once(decision.key, manual_note(decision, antigravity_live.follows_login()),
+                              self._ag_switch_buttons(decision.target))
         elif decision.action == "stuck":
             self._notify_once(decision.key, f"Antigravity auto-switch: {decision.reason}, and no other "
                                             "Gemini account has room right now.")
+
+    def _ag_switch_buttons(self, target: AgAccount) -> tuple[toasts.Button, ...]:
+        """"Switch now" for a notification: the link names the account by a reference, never its email."""
+        return (toasts.Button("Switch now", toasts.link("agswitch", toasts.reference(target.email),
+                                                        key=self.link_key)),
+                toasts.Button("Open", toasts.link("show")))
+
+    def _handle_ag_link(self, ref: str, trusted: bool) -> None:
+        """A link that asks to switch Antigravity: carried out for this app's own notification button,
+        asked about in the window for any other (a web page can open such a link too)."""
+        state = self.antigravity
+        acct = next((a for a in state.accounts if toasts.reference(a.email) == ref), None) if state else None
+        if acct is None:
+            self.show_window()
+            self.toast.show("Gemini accounts are still loading" if state is None
+                            else "That Gemini account is not here any more", "info")
+        elif trusted:
+            self._ask_ag_switch(acct)
+        else:
+            self.show_window()
+            self._dialog(title=f"Switch Antigravity to {acct.name}?",
+                         body=("A link asked the app to switch the account Antigravity uses. Continue only "
+                               "if you clicked a button on one of this app's own notifications."),
+                         confirm="Switch", on_confirm=lambda _v: self._ask_ag_switch(acct))
 
     # ----- what is shown -----
     def _ag_available(self) -> bool:
@@ -152,24 +184,29 @@ class AntigravityMixin:
             return [in_use]                 # like Claude: only the account in use, unless showing all
         found = [a for a in state.accounts if view.matches_text(self.query, a.name, a.email,
                                                                 a.plan.label if a.plan else "", "gemini antigravity")]
-        return view.sort_ag(found, self.settings.sort, now)
+        return view.sort_ag(found, self.settings.sort, now, self.settings.ag_auto_limit)
 
     def _ag_card_view(self, acct: AgAccount, now: datetime) -> AgCardView:
-        state = self.antigravity
+        state, watch = self.antigravity, self.settings.ag_auto_limit
+        in_use_now = state is not None and state.in_use() is acct
         return AgCardView(
             account=acct, minute=int(now.timestamp() // 60), width=self.card_w,
             hosts=state.hosts_of(acct) if state else (),
             command=acct.email,
             expanded=self.settings.is_expanded(acct.key) and not self.settings.compact,
-            recommended=state is not None and ag.recommend(state, now) is acct,
+            recommended=state is not None and ag.recommend(state, now, watch) is acct,
+            auto_pct=float(self.settings.ag_auto_switch_pct) if self.settings.ag_auto_switch and in_use_now else None,
+            watch=watch,
+            # Said on the accounts a switch can go to: the one in use is signed in already.
+            problem=SIGN_IN_PROBLEM if acct.needs_sign_in and not acct.blocked and not acct.active else None,
         )
 
     def _ag_actions(self) -> CardActions:
         details = DetailActions(toggle_pause=_noop, edit_threshold=_noop, edit_priority=_noop, edit_note=_noop,
                                 map_folder=_noop, unmap_folder=_noop)
-        return CardActions(copy=self._copy, switch=self._ask_ag_switch, relogin=_noop, rename=_noop,
-                           toggle_details=self._toggle_ag_details, menu=self._open_ag_menu, details=details,
-                           drag_start=_noop, drag_move=_noop, drag_end=_noop)
+        return CardActions(copy=self._copy, switch=self._ask_ag_switch, relogin=self._ask_sign_in_again,
+                           rename=_noop, toggle_details=self._toggle_ag_details, menu=self._open_ag_menu,
+                           details=details, drag_start=_noop, drag_move=_noop, drag_end=_noop)
 
     def _ag_kind(self) -> str:
         return AntigravityRow.kind if self.settings.compact else AntigravityCard.kind
@@ -236,12 +273,12 @@ class AntigravityMixin:
         side by side, each with its limits and a button to switch to the best one next."""
         now = datetime.now(timezone.utc)
         best = self._account_by_number(recommend(self._accounts(), now) or -1)
-        auto_on, auto_pct = self.settings.auto_switch, self.settings.auto_switch_pct
+        auto_on, auto_pct = self.settings.auto_switch, f"{self._auto_level():g}"
         claude = in_use.claude_in_use(self._active_account(), best, now,
                                       f"auto at {auto_pct}%" if auto_on else "auto off")
-        ag_on, ag_pct = self.settings.ag_auto_switch, self.settings.ag_auto_switch_pct
-        gemini = in_use.gemini_in_use(self.antigravity, now, f"auto at {ag_pct}%" if ag_on else "auto off")
-        ag_best = ag.recommend(self.antigravity, now)
+        ag_on, ag_pct, watch = self.settings.ag_auto_switch, self.settings.ag_auto_switch_pct, self.settings.ag_auto_limit
+        gemini = in_use.gemini_in_use(self.antigravity, now, f"auto at {ag_pct}%" if ag_on else "auto off", watch)
+        ag_best = ag.recommend(self.antigravity, now, watch)
         if not self._changed("summary", (claude, gemini, best.number if best else None, self.list_folded,
                                          ag_best.email if ag_best else None, self.settings.main_email)):
             return
@@ -322,7 +359,8 @@ class AntigravityMixin:
         self._save_settings()
         self._render()
 
-    def _ask_ag_switch(self, acct: AgAccount) -> None:
+    def _ask_ag_switch(self, acct: AgAccount, anyway: bool = False) -> None:
+        """`anyway`: the user chose to switch to an account that needs a new sign-in as it is."""
         if already_on(self.antigravity, acct):
             self.toast.show(f"Antigravity already uses {acct.name}", "info")
             return
@@ -332,6 +370,9 @@ class AntigravityMixin:
         if self.ag_switching:
             self.toast.show("A Gemini switch is already in progress", "info")
             return
+        if acct.needs_sign_in and not anyway:
+            self._ask_sign_in_first(acct)
+            return
         live = antigravity_live.follows_login()
         if switch_target(self.antigravity) == "app" and gemini_store.antigravity_running():
             if not live:
@@ -340,6 +381,25 @@ class AntigravityMixin:
             self.root.focus_force()        # Antigravity looks at its login when it gets the focus back
         self.toast.show(f"Switching Antigravity to {acct.name}…", "info")
         self._ag_switch_now(acct, live=live)
+
+    def _ask_sign_in_first(self, acct: AgAccount) -> None:
+        """Before a switch to an account whose saved logins lack the permission Antigravity now asks for."""
+        body = (f"Antigravity now asks for a permission that FoX's saved login for {acct.email} does not have. "
+                "Sign in to it once more here and it switches without a question from then on. If you switch "
+                "anyway, Antigravity may sign the account out and ask you to sign in there.")
+        self._dialog(title=f"{acct.name} needs a new sign-in", body=body, confirm="Sign in first",
+                     on_confirm=lambda _v: self._sign_in_gemini(acct.email),
+                     other=("Switch anyway", lambda: self._ask_ag_switch(acct, anyway=True)))
+
+    def _ask_sign_in_again(self, acct: AgAccount) -> None:
+        """Renew FoX's saved login for an account with the browser sign-in. Nothing is switched."""
+        if self.ag_signing_in:
+            self.toast.show("A Google sign-in is already open in your browser", "info")
+            return
+        body = (f"Your browser opens Google's sign-in page for {acct.email}. Allow access and FoX keeps the "
+                "new login for this account. Nothing is switched.")
+        self._dialog(title=f"Sign in to {acct.name} again", body=body, confirm="Sign in with Google",
+                     on_confirm=lambda _v: self._sign_in_gemini(acct.email))
 
     def _ask_close_antigravity(self, acct: AgAccount, again: bool = False) -> None:
         """An Antigravity that does not follow a changed login: ask to close it, and again until it is."""
@@ -383,7 +443,8 @@ class AntigravityMixin:
             if is_open and not live:
                 return SwitchResult(False, "Antigravity is open: close it, then press Switch again")
             sign_in = ag.switch(acct, target)
-            note = success or switched_note(target, acct, sign_in)
+            note = switched_note(target, acct, sign_in) if success is None else (
+                f"{success} Antigravity may ask it to sign in once." if sign_in else success)
             if not (is_open or reopen):
                 return SwitchResult(True, note)
             since = antigravity_live.mark()
@@ -406,6 +467,8 @@ class AntigravityMixin:
             link = acct.verify_url
             items.append(MenuItem(ICON_KEY, "Verify in browser", lambda: webbrowser.open(link), t.BRAND))
         items += [
+            MenuItem(ICON_KEY, "Sign in again…", lambda: self._ask_sign_in_again(acct),
+                     t.AMBER if acct.needs_sign_in else None),
             MenuItem(ICON_ADD, "Add a Gemini account…", self._ask_add_gemini),
             MenuItem(ICON_MAIL, "Copy email", lambda: self._copy(acct.email)),
             MenuItem(ICON_DELETE, "Remove account…", lambda: self._ask_remove_gemini(acct), t.RED),
@@ -439,17 +502,27 @@ class AntigravityMixin:
                      other=("Open Antigravity", lambda: self._start_login(
                          ag.start_login, done="Sign in inside Antigravity, then add the account here")))
 
-    def _sign_in_gemini(self) -> None:
-        """Browser sign-in in a worker thread; the result comes back as a toast and a refresh."""
+    def _sign_in_gemini(self, again: str | None = None) -> None:
+        """Browser sign-in in a worker thread; the result comes back as a toast and a refresh.
+        `again`: the email of an account FoX has, whose login is being renewed."""
+        if self.ag_signing_in:               # one at a time: each waits for its own answer from Google
+            self.toast.show("A Google sign-in is already open in your browser", "info")
+            return
+        known = self.antigravity.by_email(again) if again and self.antigravity else None
+        name = known.name if known is not None else again
         self.ag_signing_in = True
         self.toast.show("Finish the Google sign-in in your browser", "info")
 
         def work() -> SwitchResult:
             try:
-                email = gemini_login.sign_in()
+                email = gemini_login.sign_in(hint=again)
             except gemini_login.GeminiLoginError as exc:
                 return SwitchResult(False, str(exc))
             finally:
                 self.ag_signing_in = False
-            return SwitchResult(True, f"Added {email}")
+            if again is None:
+                return SwitchResult(True, f"Added {email}")
+            if email.lower() != again.lower():           # another account was chosen on Google's page
+                return SwitchResult(True, f"That was {email}. {name} still needs its own sign-in")
+            return SwitchResult(True, f"Signed in to {email} again")
         self._background("gemini sign-in", work)

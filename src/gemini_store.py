@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 TOKEN_KEYS = ("access_token", "refresh_token", "id_token", "token_type")
+LOGIN_KEYS = (*TOKEN_KEYS, "scope")     # a login as FoX keeps it: its tokens and what it may do (its permissions)
 APP_LOGIN_KEY = "agy.onboarding.lastLoginUsername"      # the Antigravity app's own sign-in, in app_storage.json
 CREATE_NO_WINDOW = 0x08000000
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -296,17 +297,34 @@ def remember_login(email: str, token: dict) -> None:
     _write_json(accounts_dir() / f"{_slug(email)}.json", record)
 
 
+def note_scope(email: str, refresh_token: str, scope: str) -> None:
+    """Remember what a login may do: the permissions Google named when it renewed that login. They
+    tell whether Antigravity will take the login as it is (see antigravity_data.needs_sign_in)."""
+    record = record_for(email)
+    if not isinstance(record, dict) or not scope:
+        return
+    stored = record.get("token") if isinstance(record.get("token"), dict) else None
+    changed = False
+    for login in (stored, *_other_logins(record)):
+        if login is not None and _refresh_of(login) == refresh_token and login.get("scope") != scope:
+            login["scope"] = scope
+            changed = True
+    if changed:
+        _write_json(accounts_dir() / f"{_slug(email)}.json", record)
+
+
 def adopt_token(email: str, token: dict) -> None:
-    """Make a login that Google accepted the account's stored one; the old one is kept as another."""
+    """Make a login that Google accepted the account's stored one; the old one is kept as another.
+    Each login keeps its own permissions; other details of the account (its project) stay."""
     record = record_for(email)
     if not isinstance(record, dict) or not _refresh_of(token):
         return
     old = record.get("token") if isinstance(record.get("token"), dict) else {}
-    keep = {key: value for key, value in old.items() if key not in TOKEN_KEYS}
+    keep = {key: value for key, value in old.items() if key not in LOGIN_KEYS}
     record["token"] = {**keep, **token}
     others = [t for t in _other_logins(record) if _refresh_of(t) != _refresh_of(token)]
     if _refresh_of(old) and _refresh_of(old) != _refresh_of(token):
-        others.append({key: value for key, value in old.items() if key in TOKEN_KEYS})
+        others.append({key: value for key, value in old.items() if key in LOGIN_KEYS})
     record["other_logins"] = others
     _write_json(accounts_dir() / f"{_slug(email)}.json", record)
 
@@ -354,10 +372,13 @@ def add_login(email: str, token: dict, quota: dict) -> None:
     old = record.get("token") if isinstance(record.get("token"), dict) else {}
     others = [t for t in _other_logins(record) if _refresh_of(t) != _refresh_of(token)]
     if _refresh_of(old) and _refresh_of(old) != _refresh_of(token):
-        others.append({key: value for key, value in old.items() if key in TOKEN_KEYS})
+        others.append({key: value for key, value in old.items() if key in LOGIN_KEYS})
     record["token"] = token
     record["other_logins"] = others
-    record["quota"] = {**quota, "last_updated": int(time.time())}
+    had = record.get("quota") if isinstance(record.get("quota"), dict) else {}
+    if quota or not had:                     # no limits read this time: the ones it had stay
+        kept = {"models": had["models"]} if "models" in had and "models" not in quota else {}
+        record["quota"] = {**kept, **quota, "last_updated": int(time.time())}
     _write_json(path, record)
 
 

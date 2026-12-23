@@ -12,6 +12,8 @@ from ui_shapes import hold, put, release
 from window_manager import frame_allowance, window_rect
 
 TOAST_MS = 2600
+TOAST_LINE_MS = 1600             # extra time for each further line of a longer message
+TOAST_MAX_LINES = 3
 TOOLTIP_DELAY_MS = 550
 
 ICON_CHECK = ""
@@ -367,7 +369,8 @@ class ConfirmDialog(tk.Toplevel):
 
 
 class Toast:
-    """Short message pill at the bottom of the window."""
+    """Message pill at the bottom of the window. A message too long for one line wraps (up to
+    TOAST_MAX_LINES) and stays a little longer."""
 
     KINDS = {"ok": (ICON_CHECK, "GREEN"), "info": (ICON_INFO, "BLUE"), "error": (ICON_WARN, "RED")}
 
@@ -380,20 +383,22 @@ class Toast:
         s, f, c = self.ui.s, self.ui.fonts, self.canvas
         icon, token = self.KINDS.get(kind, self.KINDS["info"])
         max_text = max(60 * s, self.root.winfo_width() - 90 * s)
-        text = t.ellipsize(f.body, text, max_text)
-        w = int(f.body.measure(text) + 52 * s)
-        h = int(36 * s)
+        lines = t.wrap(f.body, text, max_text, TOAST_MAX_LINES)
+        line_h = 16 * s
+        w = int(max(f.body.measure(line) for line in lines) + 52 * s)
+        h = int(36 * s + line_h * (len(lines) - 1))
         reset_canvas(c)
         c.configure(width=w, height=h)
-        put(c, 0, 0, self.ui.shapes.rounded(w, h, h / 2, t.SURFACE_3, t.EDGE, 1))
-        c.create_text(18 * s, h / 2, text=icon, fill=t.color(token), font=f.icon_small)
-        c.create_text(32 * s, h / 2, text=text, anchor="w", fill=t.TEXT, font=f.body)
+        put(c, 0, 0, self.ui.shapes.rounded(w, h, 18 * s, t.SURFACE_3, t.EDGE, 1))
+        c.create_text(18 * s, 18 * s, text=icon, fill=t.color(token), font=f.icon_small)
+        for index, line in enumerate(lines):
+            c.create_text(32 * s, 18 * s + line_h * index, text=line, anchor="w", fill=t.TEXT, font=f.body)
         c.place(relx=0.5, rely=1.0, y=-int(14 * s), anchor="s")
         # Canvas.lift() means 'raise a canvas item' (needs a tag); raise the widget itself.
         c.tk.call("raise", c._w)
         if self._job:
             self.root.after_cancel(self._job)
-        self._job = self.root.after(TOAST_MS, self.hide)
+        self._job = self.root.after(TOAST_MS + TOAST_LINE_MS * (len(lines) - 1), self.hide)
 
     def hide(self) -> None:
         self._job = None

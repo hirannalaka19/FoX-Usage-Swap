@@ -12,8 +12,10 @@ the tray balloon.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import os
+import re
 import secrets
 import subprocess
 from dataclasses import dataclass
@@ -24,8 +26,9 @@ from cswap_data import CREATE_NO_WINDOW
 APP_ID = "FoX.UsageSwap"
 PROTOCOL = "foxusageswap"
 MAX_BUTTONS = 3
-GUARDED = ("switch", "best")        # these change the account in use: only with this run's key
+GUARDED = ("switch", "best", "agswitch")   # these change the account in use: only with this run's key
 MAX_NUMBER_DIGITS = 4
+REFERENCE_RE = re.compile(r"[0-9a-f]{12}")  # stands for a Gemini account in a link (see reference)
 TOAST_SCRIPT = (
     "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;"
     "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null;"
@@ -45,6 +48,12 @@ class Button:
 def new_key() -> str:
     """A secret for this run of the app. Links that change the account must carry it."""
     return secrets.token_urlsafe(16)
+
+
+def reference(email: str) -> str:
+    """What a link carries in place of a Gemini account's email: links pass through Windows, so they
+    name no account."""
+    return hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()[:12]
 
 
 def link(command: str, argument: object | None = None, key: str = "") -> str:
@@ -73,7 +82,8 @@ def _account_number(text: str) -> int | None:
 
 
 def parse_link(text: str) -> tuple | None:
-    """'foxusageswap://switch/6' -> ("switch", 6); 'foxusageswap://best' -> ("best",); else None."""
+    """'foxusageswap://switch/6' -> ("switch", 6); 'foxusageswap://best' -> ("best",);
+    'foxusageswap://agswitch/<reference>' -> ("agswitch", "<reference>"); else None."""
     prefix = f"{PROTOCOL}://"
     if not text.lower().startswith(prefix):
         return None
@@ -84,6 +94,8 @@ def parse_link(text: str) -> tuple | None:
     command = parts[0].lower()
     if command == "switch" and len(parts) == 2 and _account_number(parts[1]) is not None:
         return ("switch", _account_number(parts[1]))
+    if command == "agswitch" and len(parts) == 2 and REFERENCE_RE.fullmatch(parts[1]):
+        return ("agswitch", parts[1])
     if command in ("show", "best", "update") and len(parts) == 1:
         return (command,)
     return None

@@ -45,12 +45,16 @@ class GeminiLoginError(Exception):
     """The browser sign-in did not give FoX a usable account; the message says why."""
 
 
-def auth_url(redirect_uri: str, state: str) -> str:
-    return AUTH_URL + "?" + urllib.parse.urlencode({
+def auth_url(redirect_uri: str, state: str, hint: str | None = None) -> str:
+    """Google's sign-in page for this sign-in. `hint`: the account to offer first (its email)."""
+    query = {
         "client_id": gemini_api.CLIENT_ID, "redirect_uri": redirect_uri, "response_type": "code",
         "scope": " ".join(SCOPES), "access_type": "offline", "prompt": "consent",
         "include_granted_scopes": "true", "state": state,
-    })
+    }
+    if hint:
+        query["login_hint"] = hint
+    return AUTH_URL + "?" + urllib.parse.urlencode(query)
 
 
 def email_from_id_token(id_token: object) -> str:
@@ -93,7 +97,8 @@ class _Callback(http.server.BaseHTTPRequestHandler):
         pass                                # the query holds the code: never print it
 
 
-def _wait_for_answer(open_browser: Callable[[str], object], timeout: float) -> tuple[dict, str, str]:
+def _wait_for_answer(open_browser: Callable[[str], object], timeout: float,
+                     hint: str | None = None) -> tuple[dict, str, str]:
     """Open the sign-in page and wait for Google's redirect. Returns (answer, redirect_uri, state)."""
     server = http.server.HTTPServer(("127.0.0.1", 0), _Callback)
     server.answer, server.got_answer = {}, threading.Event()  # type: ignore[attr-defined]
@@ -102,7 +107,7 @@ def _wait_for_answer(open_browser: Callable[[str], object], timeout: float) -> t
     thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.2}, daemon=True)
     thread.start()
     try:
-        if open_browser(auth_url(redirect_uri, state)) is False:
+        if open_browser(auth_url(redirect_uri, state, hint)) is False:
             raise GeminiLoginError("Could not open the browser for the Google sign-in.")
         if not server.got_answer.wait(timeout):  # type: ignore[attr-defined]
             raise GeminiLoginError("The Google sign-in was not finished in time. Try again.")
@@ -116,14 +121,15 @@ def sign_in(open_browser: Callable[[str], object] | None = None,
             exchange: Callable[[str, str], dict] | None = None,
             fetch: Callable[..., dict] | None = None,
             save: Callable[[str, dict, dict], None] | None = None,
-            timeout: float = LOGIN_TIMEOUT_S) -> str:
+            timeout: float = LOGIN_TIMEOUT_S, hint: str | None = None) -> str:
     """Run the whole browser sign-in; returns the email of the account added. Raises GeminiLoginError.
+    `hint`: the email of the account to sign in (Google offers it first; another can still be chosen).
     The defaults are looked up at call time, so tests can block the real browser and Google."""
     open_browser = open_browser or webbrowser.open
     exchange = exchange or gemini_api.exchange_code
     fetch = fetch or gemini_api.fetch_quota
     save = save or gemini_store.add_login
-    answer, redirect_uri, state = _wait_for_answer(open_browser, timeout)
+    answer, redirect_uri, state = _wait_for_answer(open_browser, timeout, hint)
     if not secrets.compare_digest(str(answer.get("state", "")), state):
         raise GeminiLoginError("The sign-in answer did not match this sign-in. Try again.")
     if "error" in answer:
@@ -133,11 +139,13 @@ def sign_in(open_browser: Callable[[str], object] | None = None,
         raise GeminiLoginError("Google sent no sign-in code. Try again.")
     try:
         token = exchange(code, redirect_uri)
-        email = email_from_id_token(token.get("id_token"))
-        stored = {key: token[key] for key in ("access_token", "refresh_token", "id_token", "token_type")
-                  if isinstance(token.get(key), str)}
-        quota = fetch(token["access_token"])
     except gemini_api.GeminiApiError as exc:
         raise GeminiLoginError(str(exc)) from None
+    email = email_from_id_token(token.get("id_token"))
+    stored = {key: token[key] for key in gemini_store.LOGIN_KEYS if isinstance(token.get(key), str)}
+    try:
+        quota = fetch(token["access_token"])
+    except gemini_api.GeminiApiError:
+        quota = {}                           # the login is good: its limits come with the next check
     save(email, stored, quota)
     return email

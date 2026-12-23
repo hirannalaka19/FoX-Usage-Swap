@@ -23,6 +23,11 @@ An account only counts as "has room" when its usage reading is fresh, it is
 signed in, not paused, below both levels, and the model you work with is not
 used up on it. Accounts that report no separate limit for that model are
 assumed to be able to run it.
+
+Two things can be set per account, on its card: its own 5-hour level ("Switch
+away at"), which then counts for that account instead of the app's, and a
+priority: of the accounts with room, the one with the highest priority is used
+first, and among equals the one with the most room.
 """
 
 from __future__ import annotations
@@ -79,6 +84,22 @@ def gate_name(account: Account) -> str:
     return "5-hour" if five_hour(account) is not None else "7-day"
 
 
+def level_for(account: Account, policy: Policy) -> float:
+    """The level that counts for one account: its own "Switch away at" when it has one, else the app's."""
+    own = account.settings
+    return float(own.threshold) if own is not None and own.threshold_overridden else policy.level
+
+
+def priority_of(account: Account) -> int:
+    """The account's own priority (0 unless set): a higher one is used first."""
+    return account.settings.priority if account.settings is not None else 0
+
+
+def level_text(level: float) -> str:
+    """'95%' / '87.5%'."""
+    return f"{level:g}%"
+
+
 def model_window(account: Account, model: str | None) -> Window | None:
     """The account's own weekly limit for `model`, if it reports one."""
     if not model:
@@ -119,7 +140,7 @@ def usable(account: Account, now: datetime, policy: Policy) -> bool:
     if account.settings is not None and account.settings.disabled:
         return False                  # held out of rotation with cswap disable / Pause
     window = gate(account)
-    if window is None or effective_pct(window, now) >= policy.level:
+    if window is None or effective_pct(window, now) >= level_for(account, policy):
         return False
     if weekly_full(account, now, policy) is not None or model_used_up(account, policy.model, now):
         return False
@@ -133,9 +154,10 @@ def find_main(accounts: tuple[Account, ...], main_email: str | None) -> Account 
 
 
 def _best(candidates: list[Account], now: datetime) -> Account | None:
+    """The highest priority first; among equals the most room, then the lowest number."""
     if not candidates:
         return None
-    return max(candidates, key=lambda a: (headroom(a, now) or 0.0, -a.number))
+    return max(candidates, key=lambda a: (priority_of(a), headroom(a, now) or 0.0, -a.number))
 
 
 def _others(accounts: tuple[Account, ...], current: Account, main: Account | None, now: datetime,
@@ -161,7 +183,7 @@ def clear_room(account: Account, now: datetime, policy: Policy) -> bool:
     """Room well below the level, so moving there will not bounce straight back."""
     window = gate(account)
     return (window is not None and usable(account, now, policy)
-            and effective_pct(window, now) < policy.level - RETURN_MARGIN)
+            and effective_pct(window, now) < level_for(account, policy) - RETURN_MARGIN)
 
 
 def early_move(accounts: tuple[Account, ...], current: Account, now: datetime,
@@ -189,7 +211,7 @@ def _trigger(current: Account, now: datetime, policy: Policy) -> tuple[str, floa
     pct = effective_pct(gate(current), now)
     if model_used_up(current, policy.model, now):
         return "model", pct
-    if pct >= policy.level:
+    if pct >= level_for(current, policy):
         return "limit", pct
     weekly = weekly_full(current, now, policy) if policy.weekly_level > 0 else None
     return ("weekly", weekly) if weekly is not None else None

@@ -87,6 +87,16 @@ def test_the_stored_project_is_used_when_google_names_none():
     assert dict(sent)["fetchAvailableModels"] == {"project": "proj-obj"}
 
 
+def test_no_test_can_send_anything_to_google():
+    # conftest closes the one function every request goes through.
+    with pytest.raises(RuntimeError, match="send a request to Google"):
+        gemini_api.refresh_access_token("refresh")
+    with pytest.raises(RuntimeError, match="send a request to Google"):
+        gemini_api.fetch_quota("access")
+    with pytest.raises(RuntimeError, match="send a request to Google"):
+        gemini_api.fetch_groups("access", "project")
+
+
 def test_refresh_quota_passes_the_logins_project():
     import antigravity_data as ag
     seen = []

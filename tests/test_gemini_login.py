@@ -68,6 +68,60 @@ def test_sign_in_adds_the_account_with_its_login_and_fresh_quota():
     assert record["token"]["refresh_token"] == "ref" and record["quota"]["subscription_tier"] == "pro"
 
 
+def test_a_sign_in_for_a_known_account_offers_that_account():
+    url = gemini_login.auth_url("http://127.0.0.1:5000/oauth-callback", "st4te", "design@example.com")
+    assert urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["login_hint"] == ["design@example.com"]
+    assert "login_hint" not in gemini_login.auth_url("http://127.0.0.1:5000/oauth-callback", "st4te")
+
+
+def signed_in_token(**extra):
+    return {"access_token": "acc", "refresh_token": "ref", "id_token": id_token("new@example.com"),
+            "expires_in": 3600, "token_type": "Bearer", **extra}
+
+
+def test_the_sign_in_keeps_what_the_new_login_may_do():
+    opened, scope = [], "openid https://www.googleapis.com/auth/aicode"
+    answer = browser_that(lambda state: {"state": state, "code": "c0de"})
+    gemini_login.sign_in(open_browser=lambda url: opened.append(url) or answer(url),
+                         exchange=lambda code, redirect: signed_in_token(scope=scope),
+                         fetch=lambda access, project=None: {"subscription_tier": "pro"}, timeout=5,
+                         hint="new@example.com")
+    stored = gemini_store.record_for("new@example.com")["token"]
+    assert stored["scope"] == scope and "expires_in" not in stored
+    assert "login_hint=new%40example.com" in opened[0]
+
+
+def test_a_sign_in_is_kept_when_its_limits_cannot_be_read_yet():
+    def no_limits(access, project=None):
+        raise gemini_login.gemini_api.GeminiApiError("Google's quota service answered HTTP 500.")
+    gemini_store.add_login("new@example.com", {"refresh_token": "old"},
+                           {"subscription_tier": "ultra", "models": [{"name": "m"}]})
+    email = gemini_login.sign_in(open_browser=browser_that(lambda state: {"state": state, "code": "c0de"}),
+                                 exchange=lambda code, redirect: signed_in_token(), fetch=no_limits, timeout=5)
+    record = gemini_store.record_for("new@example.com")
+    assert email == "new@example.com" and record["token"]["refresh_token"] == "ref"
+    assert record["quota"]["subscription_tier"] == "ultra"            # the limits it had are still there
+    assert [t["refresh_token"] for t in record["other_logins"]] == ["old"]
+
+
+def test_a_sign_in_google_does_not_finish_is_still_an_error():
+    def refused(code, redirect):
+        raise gemini_login.gemini_api.GeminiApiError("Google did not finish the sign-in (invalid_grant). Try again.")
+    with pytest.raises(gemini_login.GeminiLoginError, match="invalid_grant"):
+        gemini_login.sign_in(open_browser=browser_that(lambda state: {"state": state, "code": "c0de"}),
+                             exchange=refused, fetch=lambda access, project=None: pytest.fail("no login to read with"),
+                             timeout=5)
+    assert gemini_store.record_for("new@example.com") is None
+
+
+def test_a_new_sign_in_keeps_a_model_list_google_did_not_send_this_time():
+    gemini_store.add_login("a@example.com", {"refresh_token": "old"},
+                           {"subscription_tier": "pro", "models": [{"name": "m"}]})
+    gemini_store.add_login("a@example.com", {"refresh_token": "new"}, {"subscription_tier": "ultra", "quota_groups": []})
+    quota = gemini_store.record_for("a@example.com")["quota"]
+    assert quota["subscription_tier"] == "ultra" and quota["models"] == [{"name": "m"}]
+
+
 def test_a_callback_with_the_wrong_state_is_refused():
     with pytest.raises(gemini_login.GeminiLoginError, match="did not match"):
         gemini_login.sign_in(open_browser=browser_that(lambda state: {"state": "forged", "code": "c"}),

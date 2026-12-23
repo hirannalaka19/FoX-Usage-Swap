@@ -330,10 +330,12 @@ class ActionsMixin:
 
         initial = f"{current.threshold:g}" if current and current.threshold_overridden else ""
         field = Field(label="Switch away at (% used)", initial=initial,
-                      hint=f"{tools.THRESHOLD_MIN:g} to {tools.THRESHOLD_MAX:g}. Leave empty for the default.",
+                      hint=f"{tools.THRESHOLD_MIN:g} to {tools.THRESHOLD_MAX:g}. Leave empty to use the "
+                           f"app's level ({self.settings.auto_switch_pct}%).",
                       validate=problem)
         self._dialog(title=f"Switch-away point for {acct.name}",
-                     body="Auto-switch leaves this account once any of its limits reaches this level.",
+                     body=("Auto-switch leaves this account, and stops choosing it, once its 5-hour usage "
+                           "reaches this level. Other accounts keep the level set in Settings."),
                      confirm="Save", field=field,
                      on_confirm=lambda v: self._background("threshold", lambda: tools.set_threshold(
                          acct.number, tools.parse_threshold(v) if v.strip() else None)))
@@ -351,7 +353,8 @@ class ActionsMixin:
                       hint=f"{tools.PRIORITY_MIN} to {tools.PRIORITY_MAX}. Higher numbers are used first.",
                       validate=problem)
         self._dialog(title=f"Priority for {acct.name}",
-                     body="Used by cswap's priority strategy when it picks the next account.",
+                     body=("When auto-switch picks the next account, the one with the highest priority that "
+                           "has room is used first. Accounts with the same priority go by the most room left."),
                      confirm="Save", field=field,
                      on_confirm=lambda v: self._background("priority", lambda: tools.set_priority(
                          acct.number, tools.parse_priority(v))))

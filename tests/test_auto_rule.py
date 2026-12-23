@@ -238,6 +238,77 @@ def test_model_names_come_from_the_accounts():
     assert auto_rule.model_names(s.accounts) == ("Fable",)
 
 
+# ---------- an account's own level and priority (set on its card) ----------
+
+def with_settings(snapshot, **by_name):
+    """The snapshot with per-account settings: with_settings(s, work=CswapSettings(...))."""
+    return replace(snapshot, accounts=tuple(
+        replace(a, settings=by_name[a.name]) if a.name in by_name else a for a in snapshot.accounts))
+
+
+def own_level(percent):
+    return CswapSettings(threshold=percent, threshold_overridden=True)
+
+
+def test_an_accounts_own_level_decides_when_it_is_left():
+    s = snap(acct(2, "work", active=True, five=82), acct(3, "fresh", five=5))
+    assert auto_rule.decide(s, NOW, P95, None).action == "none"                    # the app's 95%
+    early = with_settings(s, work=own_level(80.0))
+    d = auto_rule.decide(early, NOW, P95, None)
+    assert names(d) == ("switch", "fresh", "limit") and round(d.pct) == 82
+    late = with_settings(snap(acct(2, "work", active=True, five=96), acct(3, "fresh", five=5)), work=own_level(99.0))
+    assert auto_rule.decide(late, NOW, P95, None).action == "none"                 # its own 99% counts, not 95%
+
+
+def test_an_account_past_its_own_level_is_not_chosen():
+    s = snap(acct(2, "work", active=True, five=97), acct(3, "careful", five=60), acct(4, "busy", five=70))
+    assert auto_rule.decide(s, NOW, P95, None).target.name == "careful"
+    limited = with_settings(s, careful=own_level(50.0))
+    assert auto_rule.decide(limited, NOW, P95, None).target.name == "busy"
+
+
+def test_a_level_that_was_not_set_for_the_account_is_ignored():
+    # 90 is only the default the account tool reports for every account: the app's level counts.
+    s = with_settings(snap(acct(2, "work", active=True, five=92), acct(3, "fresh", five=5)),
+                      work=CswapSettings(threshold=90.0, threshold_overridden=False))
+    assert auto_rule.decide(s, NOW, P95, None).action == "none"
+    assert auto_rule.level_for(s.accounts[0], P95) == 95 and auto_rule.level_for(snap(acct(2, "x")).accounts[0], P95) == 95
+
+
+def test_the_highest_priority_with_room_is_used_first():
+    s = snap(acct(2, "work", active=True, five=97), acct(3, "roomy", five=5), acct(4, "preferred", five=60))
+    assert auto_rule.decide(s, NOW, P95, None).target.name == "roomy"              # no priorities: most room
+    ranked = with_settings(s, preferred=CswapSettings(priority=10))
+    assert auto_rule.decide(ranked, NOW, P95, None).target.name == "preferred"
+    full = with_settings(snap(acct(2, "work", active=True, five=97), acct(3, "roomy", five=5),
+                              acct(4, "preferred", five=96)), preferred=CswapSettings(priority=10))
+    assert auto_rule.decide(full, NOW, P95, None).target.name == "roomy"           # priority never beats "full"
+
+
+def test_equal_priorities_go_by_room():
+    s = with_settings(snap(acct(2, "work", active=True, five=97), acct(3, "half", five=50), acct(4, "fresh", five=5)),
+                      half=CswapSettings(priority=5), fresh=CswapSettings(priority=5))
+    assert auto_rule.decide(s, NOW, P95, None).target.name == "fresh"
+
+
+def test_the_main_account_still_comes_first_whatever_the_priorities():
+    s = with_settings(snap(acct(2, "other", active=True, five=97), acct(3, "primary", five=20), acct(4, "ranked", five=5)),
+                      ranked=CswapSettings(priority=900))
+    assert auto_rule.decide(s, NOW, main("primary"), None).target.name == "primary"
+
+
+def test_an_early_move_needs_clear_room_below_the_targets_own_level():
+    # Main is used last: leave it for another account only when that one is well below ITS level.
+    s = snap(acct(2, "primary", active=True, five=10), acct(3, "spare", five=65))
+    policy = main("primary", priority="last")
+    assert names(auto_rule.decide(s, NOW, policy, None)) == ("switch", "spare", "save_main")
+    assert auto_rule.decide(with_settings(s, spare=own_level(80.0)), NOW, policy, None).action == "none"
+
+
+def test_levels_read_without_a_trailing_zero():
+    assert (auto_rule.level_text(95.0), auto_rule.level_text(87.5)) == ("95%", "87.5%")
+
+
 # ---------- settings ----------
 
 def test_cycle_key_changes_with_the_window():
@@ -390,6 +461,20 @@ def test_in_use_card_and_summary_show_the_level(make_app, monkeypatch):
     assert "On · 98% of 5h" in texts
     app.apply_setting("auto_switch", False)
     assert app.rows[2].view.auto_pct is None
+
+
+def test_the_card_in_use_shows_its_own_level(make_app, monkeypatch):
+    switched_to(monkeypatch)
+    app = make_app(acct(2, "work", active=True, five=40), acct(3, "other", five=5), auto_switch_pct=98, view="all")
+    pump(app, lambda: app.snapshot is not None)
+    app.data["snap"] = with_settings(app.data["snap"], work=own_level(87.5))
+    app._handle_result("snapshot", app.data["snap"])
+    assert app.rows[2].view.auto_pct == 87.5 and app.rows[2].view.app_level == 98
+    texts = [app.summary.itemcget(i, "text") for i in app.summary.find_all() if app.summary.type(i) == "text"]
+    assert "On · 87.5% of 5h" in texts
+    card = app.rows[2]
+    assert "In use · auto-switch at 87.5% of 5-hour" in [card.itemcget(i, "text") for i in card.find_all()
+                                                        if card.type(i) == "text"]
 
 
 def test_manual_switch_is_not_announced_twice(make_app, monkeypatch):

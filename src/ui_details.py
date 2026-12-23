@@ -90,15 +90,15 @@ def _profile_rows(account: Account, now: datetime) -> list[Row]:
     return rows
 
 
-def _cswap_rows(account: Account, note: str, actions: DetailActions) -> list[Row]:
+def _cswap_rows(account: Account, note: str, actions: DetailActions, app_level: float) -> list[Row]:
+    """What auto-switch does with this account (pause, its own level, its priority), folders and note."""
     c = account.settings
     rows: list[Row] = []
     if c:
         rows.append(Row("Auto-switch", "Paused" if c.disabled else "Included", "AMBER" if c.disabled else "TEXT",
                         "Resume" if c.disabled else "Pause", lambda: actions.toggle_pause(account)))
-        suffix = " (custom)" if c.threshold_overridden else " (default)"
-        rows.append(Row("Switch away at", f"{c.threshold:g}%{suffix}", "TEXT", "Edit",
-                        lambda: actions.edit_threshold(account)))
+        level = f"{c.threshold:g}% (this account)" if c.threshold_overridden else f"{app_level:g}% (app setting)"
+        rows.append(Row("Switch away at", level, "TEXT", "Edit", lambda: actions.edit_threshold(account)))
         rows.append(Row("Priority", str(c.priority), "TEXT", "Edit", lambda: actions.edit_priority(account)))
         rows.append(Row("Mapped folders", "None" if not c.folders else str(len(c.folders)),
                         "TEXT" if c.folders else "FAINT", "Add", lambda: actions.map_folder(account)))
@@ -128,10 +128,12 @@ def _draw_graph(canvas: tk.Canvas, ui: t.Ui, history: History, x1: float, x2: fl
 
 
 def draw_details(canvas: tk.Canvas, ui: t.Ui, *, account: Account, now: datetime, x1: float,
-                 x2: float, y: float, note: str, history: History, actions: DetailActions) -> float:
-    """Expanded details panel. Returns the y below it."""
+                 x2: float, y: float, note: str, history: History, actions: DetailActions,
+                 app_level: float = 95.0) -> float:
+    """Expanded details panel. Returns the y below it. `app_level`: the app's auto-switch level, shown
+    for an account that has none of its own."""
     s, f = ui.s, ui.fonts
-    rows = _profile_rows(account, now) + _cswap_rows(account, note, actions)
+    rows = _profile_rows(account, now) + _cswap_rows(account, note, actions, app_level)
     folders = account.settings.folders if account.settings else ()
     row_h, pad = 24 * s, 12 * s
     graph_h = (18 + 52 + 8) * s if any(len(p) >= 2 for _l, p in history) else 46 * s

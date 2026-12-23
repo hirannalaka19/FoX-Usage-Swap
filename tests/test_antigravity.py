@@ -701,18 +701,18 @@ def test_sign_in_with_google_adds_the_account_and_says_so(make_app, monkeypatch)
     import gemini_login
     app = ag_app(make_app)
     signed = []
-    monkeypatch.setattr(gemini_login, "sign_in", lambda: signed.append(1) or "new@example.com")
+    monkeypatch.setattr(gemini_login, "sign_in", lambda hint=None: signed.append(hint) or "new@example.com")
     app._ask_add_gemini()
     (dialog,) = base.dialogs(app)
     dialog._confirm()                                    # "Sign in with Google"
     base_pump(app, lambda: "Added new@example.com" in base.toast_text(app))
-    assert signed == [1] and not app.ag_signing_in
+    assert signed == [None] and not app.ag_signing_in    # a new account: Google is given no account to offer
 
 
 def test_a_failed_google_sign_in_is_reported_and_can_be_tried_again(make_app, monkeypatch):
     import gemini_login
 
-    def refused():
+    def refused(hint=None):
         raise gemini_login.GeminiLoginError("The Google sign-in was not finished in time. Try again.")
     monkeypatch.setattr(gemini_login, "sign_in", refused)
     app = ag_app(make_app)
@@ -777,7 +777,8 @@ def test_card_menu_has_add_and_remove_and_remove_asks_first(make_app, monkeypatc
     research = app.antigravity.by_email("research@example.com")
     app._open_ag_menu(research, 100, 100)
     labels, menu = menu_labels(app)
-    assert labels == ["Switch to this account", "Add a Gemini account…", "Copy email", "Remove account…"]
+    assert labels == ["Switch to this account", "Sign in again…", "Add a Gemini account…", "Copy email",
+                      "Remove account…"]
     menu.destroy()
     app._ask_remove_gemini(research)
     (dialog,) = base.dialogs(app)

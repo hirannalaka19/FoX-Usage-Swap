@@ -100,12 +100,13 @@ def write_demo_history(path: Path, now: datetime | None = None) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-# Antigravity: name, tier, 5h % used, weekly % used, hosts signed in with it
+# Antigravity: name, tier, % used of each limit (5-hour, weekly), hosts signed in with it
 AG_ACCOUNTS = (
-    ("design", "PRO", 34.0, 18.0, ("app", "cli")),
-    ("research", "ULTRA", 72.0, 55.0, ()),
-    ("sandbox", "FREE", 8.0, 4.0, ()),
+    ("design", "PRO", {"gemini": (34.0, 18.0), "3p": (12.0, 41.0)}, ("app", "cli")),
+    ("research", "ULTRA", {"gemini": (72.0, 55.0), "3p": (46.0, 23.0)}, ()),
+    ("sandbox", "FREE", {"gemini": (8.0, 4.0), "3p": (3.0, 9.0)}, ()),
 )
+AG_LIMITS = (("gemini", "Gemini Models"), ("3p", "Claude and GPT models"))
 AG_MODELS = (
     ("gemini-4-hydrogen-high", "Gemini 4 Hydrogen (High)"), ("gemini-4-hydrogen-medium", "Gemini 4 Hydrogen (Medium)"),
     ("gemini-4-hydrogen-low", "Gemini 4 Hydrogen (Low)"), ("gemini-3-flash", "Gemini 3 Flash"),
@@ -118,22 +119,26 @@ AG_HOSTS = (("app", "Antigravity App (Classic)"), ("ide", "Antigravity IDE"), ("
 
 
 def demo_antigravity() -> AgState:
-    """Made-up Antigravity accounts, read through the same parser as `am list --json`."""
+    """Made-up Antigravity accounts, read through the same parser as the real ones."""
     now = datetime.now(timezone.utc)
     rows = []
-    for i, (name, tier, five, week, _hosts) in enumerate(AG_ACCOUNTS):
+    for i, (name, tier, used, _hosts) in enumerate(AG_ACCOUNTS):
         five_reset = (now + timedelta(hours=1, minutes=40 + 25 * i)).isoformat()
         week_reset = (now + timedelta(days=3 + i, hours=5)).isoformat()
+        five = used["gemini"][0]
         models = [{"name": n, "display_name": d, "percentage": round(100 - five * (0.6 + 0.1 * k)),
                    "reset_time": "" if n.endswith("-disabled") else five_reset} for k, (n, d) in enumerate(AG_MODELS)]
+        groups = [{"display_name": shown, "buckets": [
+            {"bucket_id": f"{ident}-5h", "window": "5h", "remaining_fraction": 1 - used[ident][0] / 100,
+             "reset_time": five_reset},
+            {"bucket_id": f"{ident}-weekly", "window": "weekly", "remaining_fraction": 1 - used[ident][1] / 100,
+             "reset_time": week_reset},
+        ]} for ident, shown in AG_LIMITS]
         rows.append({
             "id": f"demo-{i}", "email": f"{name}@example.com", "name": name.title(), "disabled": False,
             "token": {"access_token": "never-read", "refresh_token": "never-read"},
             "quota": {"subscription_tier": tier, "is_forbidden": False, "last_updated": int(now.timestamp()) - 120,
-                      "models": models, "quota_groups": [{"display_name": "Gemini Models", "buckets": [
-                          {"window": "5h", "remaining_fraction": 1 - five / 100, "reset_time": five_reset},
-                          {"window": "weekly", "remaining_fraction": 1 - week / 100, "reset_time": week_reset},
-                      ]}]},
+                      "models": models, "quota_groups": groups},
         })
     signed_in = {target: f"{name}@example.com" for name, *_rest, hosts in AG_ACCOUNTS for target in hosts}
     hosts = tuple(Host(target, label, signed_in.get(target), running=target == "app", ready=target in ("app", "cli"))

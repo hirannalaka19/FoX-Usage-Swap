@@ -95,6 +95,54 @@ def test_toast_show_and_hide(root):
     assert not root.errors
 
 
+def detail_texts(root, account, **view):
+    from dataclasses import replace
+    from cswap_data import CswapSettings
+    card = AccountCard(root, make_ui(root), actions())
+    settings = view.pop("settings", CswapSettings())
+    card.show(CardView(account=replace(account, settings=settings), minute=0, width=372, expanded=True, **view), NOW)
+    return [card.itemcget(i, "text") for i in card.find_all() if card.type(i) == "text"]
+
+
+def test_the_card_says_whose_switch_away_level_counts(root):
+    from cswap_data import CswapSettings
+    shown = detail_texts(root, sample_account(), app_level=98.0)
+    assert "98% (app setting)" in shown and "Priority" in shown and "0" in shown
+    own = detail_texts(root, sample_account(), app_level=98.0,
+                       settings=CswapSettings(priority=7, threshold=87.5, threshold_overridden=True))
+    assert "87.5% (this account)" in own and "7" in own and "98% (app setting)" not in own
+    assert not root.errors
+
+
+LONG_MESSAGE = ("Auto-switch: Antigravity now uses alpha@example.com (design@example.com reached 96% of its "
+                "5-hour limit). Antigravity may ask it to sign in once.")
+
+
+def test_long_text_wraps_at_spaces_and_only_what_is_left_over_is_cut(root):
+    font = make_ui(root).fonts.body
+    width = font.measure("Auto-switch: Antigravity now uses alpha@example.com")
+    lines = t.wrap(font, LONG_MESSAGE, width, 3)
+    assert len(lines) == 3 and " ".join(lines) == LONG_MESSAGE and all(font.measure(line) <= width for line in lines)
+    assert t.wrap(font, "Now using personal", width, 3) == ["Now using personal"]
+    (cut,) = t.wrap(font, LONG_MESSAGE, width, 1)
+    assert cut.endswith("…") and font.measure(cut) <= width
+    assert t.wrap(font, "", width, 3) == [""]
+    assert font.measure(t.wrap(font, "a-very-long-address@example.com", 40, 2)[0]) <= 40     # one long word
+
+
+def test_a_long_toast_is_taller_and_stays_longer(root, monkeypatch):
+    toast = Toast(root, make_ui(root))
+    waits = []
+    monkeypatch.setattr(root, "after", lambda ms, fn=None: waits.append(ms) or "job")
+    monkeypatch.setattr(root, "after_cancel", lambda job: None)
+    toast.show("Done", "ok")
+    short = int(toast.canvas["height"])
+    toast.show(LONG_MESSAGE, "ok")
+    texts = [i for i in toast.canvas.find_all() if toast.canvas.type(i) == "text"]
+    assert int(toast.canvas["height"]) > short and len(texts) > 2 and waits[1] > waits[0]
+    assert not root.errors
+
+
 @pytest.mark.parametrize("theme", ["dark", "light"])
 @pytest.mark.parametrize("maker", [AccountCard, CompactRow])
 @pytest.mark.parametrize("overrides,fields", [
