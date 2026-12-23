@@ -33,7 +33,6 @@ All notable changes to FoX Usage Swap. The format follows
   the app is signed in with and counts it as the one in use. When Antigravity shares the app's
   sign-in with its command line (its unified session), the old `~/.gemini` login is no longer shown
   as a second "CLI" account, and no switch is offered that would change nothing.
-
 - A removed Gemini account came back within a minute: FoX copied it in again from Antigravity
   Manager's leftover files or the signed-in login. Removed accounts are now remembered and stay
   removed until you add them again with Sign in with Google.
