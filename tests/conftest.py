@@ -8,7 +8,8 @@ test that needs a path patches `find_cswap` itself.
 The same goes for Gemini accounts: nothing reads the real store, calls Google or
 touches `~/.gemini`. `gemini_store.antigravity_installed` answers "not installed"
 so the default loader stays quiet, and `gemini_store` IO is pointed at a temp
-folder; a test that needs accounts injects its own `load_antigravity`.
+folder; a test that needs accounts injects its own `load_antigravity`. The one
+function that sends anything to Google (`gemini_api._post`) is closed as well.
 """
 
 import gc
@@ -27,6 +28,7 @@ import cswap_data  # noqa: E402
 import cswap_tools  # noqa: E402
 import cswap_version  # noqa: E402
 import error_log  # noqa: E402
+import gemini_api  # noqa: E402
 import gemini_login  # noqa: E402
 import gemini_store  # noqa: E402
 
@@ -65,12 +67,17 @@ def _no_real_browser(url):
     raise RuntimeError("a test tried to open the real browser for a Google sign-in")
 
 
+def _no_real_google(url, headers, data):
+    raise RuntimeError("a test tried to send a request to Google")
+
+
 @pytest.fixture(autouse=True)
 def block_real_google_sign_in(monkeypatch):
-    """No test opens the browser or trades a sign-in code with Google."""
+    """No test opens the browser, trades a sign-in code with Google or sends Google anything else."""
     monkeypatch.setattr(gemini_login.webbrowser, "open", _no_real_browser)
     monkeypatch.setattr(gemini_login.gemini_api, "exchange_code",
                         lambda *a, **k: pytest.fail("a test tried to reach Google's token endpoint"))
+    monkeypatch.setattr(gemini_api, "_post", _no_real_google)
 
 
 @pytest.fixture(autouse=True)

@@ -21,6 +21,7 @@ ALERT_THRESHOLDS = (80, 90, 95)
 AUTO_SWITCH_LEVELS = (85, 90, 95, 98)   # same as auto_rule.LEVELS
 RETURN_MAIN = ("needed", "reset")       # same as auto_rule.RETURN_WHEN
 WEEKLY_LEVELS = (0, 95, 98, 100)        # same as auto_rule.WEEKLY_LEVELS; 0 = off
+AG_LIMITS = ("any", "gemini", "other")  # same as antigravity_data.WATCHES: the Gemini limit auto-switch watches
 VIEWS = ("focus", "all")                # show only the account in use, or every account
 QUIET_HOURS = ("off", "22-7", "23-6", "0-8")
 CLOSE_ACTIONS = ("ask", "tray", "quit")
@@ -69,6 +70,7 @@ class AppSettings:
     provider: str = "all"              # list Claude accounts, Gemini (Antigravity) accounts or both
     ag_auto_switch: bool = False       # Gemini: move Antigravity to another account when it fills up
     ag_auto_switch_pct: int = 95       # ...when the 5-hour limit reaches this
+    ag_auto_limit: str = "any"         # ...of which limit: "any" (the fuller), "gemini" or "other" (Claude and GPT)
     fold_list: bool = True             # with Gemini too: just the In use now card until the window is clicked
     expanded: tuple[str, ...] = field(default_factory=tuple)   # account emails with details open
     order: tuple[str, ...] = field(default_factory=tuple)      # account emails, top first
@@ -185,6 +187,7 @@ def from_dict(raw: object) -> AppSettings:
                          PROVIDERS, "all"),                                  # "antigravity": before 1.3
         ag_auto_switch=raw.get("ag_auto_switch") is True,
         ag_auto_switch_pct=_choice(raw.get("ag_auto_switch_pct"), AUTO_SWITCH_LEVELS, 95),
+        ag_auto_limit=_choice(raw.get("ag_auto_limit"), AG_LIMITS, "any"),
         fold_list=raw.get("fold_list") is not False,
         expanded=_email_list(raw.get("expanded")),
         order=_email_list(raw.get("order"), keep_order=True),

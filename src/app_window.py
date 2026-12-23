@@ -28,6 +28,7 @@ import error_log
 import ui_icons as icons
 import ui_theme as t
 import antigravity_data
+import auto_rule
 from app_actions import ActionsMixin
 from app_antigravity import AntigravityMixin
 from app_fold import FoldListMixin
@@ -294,11 +295,11 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         now = datetime.now(timezone.utc)
         active = self._active_account()
         best = self._account_by_number(recommend(accounts, now) or -1)
-        auto_on = self.settings.auto_switch
+        auto_on, level = self.settings.auto_switch, auto_rule.level_text(self._auto_level())
         cols = [
             ("ACTIVE NOW", self._with_plan(active), "BRAND", icons.PERSON),
             ("BEST NEXT", best.name if best else "—", "GREEN" if best else "MUTED", icons.ARROW_UP),
-            ("AUTO-SWITCH", f"On · {self.settings.auto_switch_pct}% of 5h" if auto_on else "Off",
+            ("AUTO-SWITCH", f"On · {level} of 5h" if auto_on else "Off",
              "GREEN" if auto_on else "MUTED", icons.SWITCH),
         ]
         if not self._changed("summary", (*cols, best.number if best else None, self.settings.main_email)):
@@ -328,8 +329,8 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
             c.tag_bind("best", "<ButtonRelease-1>", lambda _e: self._ask_switch(best))
         main = self._main_account()
         main_note = f", main account {main.name}" if main else ""
-        hover_bind(c, "auto", tip=f"On at {self.settings.auto_switch_pct}%{main_note}. Click to turn off" if auto_on
-                   else f"Click to switch automatically at {self.settings.auto_switch_pct}% of the 5-hour limit")
+        hover_bind(c, "auto", tip=f"On at {level}{main_note}. Click to turn off" if auto_on
+                   else f"Click to switch automatically at {level} of the 5-hour limit")
         c.tag_bind("auto", "<ButtonRelease-1>", lambda _e: self.apply_setting("auto_switch", not auto_on))
 
     def _notices(self) -> list[Notice]:
@@ -396,8 +397,9 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
 
     # ----- data refresh -----
     def _refresh_interval(self) -> int:
-        # Auto-switch needs fresh numbers even from the tray: the 5-hour limit moves fast.
-        if self._window_visible() or self.settings.auto_switch or self._surface_open():
+        # Auto-switch (Claude's or Gemini's) needs fresh numbers even from the tray: the 5-hour limit moves fast.
+        auto = self.settings.auto_switch or self.settings.ag_auto_switch
+        if self._window_visible() or auto or self._surface_open():
             return REFRESH_VISIBLE_MS
         return REFRESH_HIDDEN_MS
 
@@ -529,7 +531,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
 
     def _card_view(self, acct: Account, now: datetime, best: int | None) -> CardView:
         expanded = self.settings.is_expanded(acct.email) and not self.settings.compact
-        auto_pct = self.settings.auto_switch_pct if self.settings.auto_switch and acct.active else None
+        auto_pct = self._auto_level(acct) if self.settings.auto_switch and acct.active else None
         return CardView(
             account=acct, minute=int(now.timestamp() // 60), width=self.card_w,
             recommended=acct.number == best, expanded=expanded,
@@ -537,6 +539,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
             history=self._history_for(acct, now) if expanded else (),
             auto_pct=auto_pct,
             main=self.settings.main_email is not None and acct.email.lower() == self.settings.main_email,
+            app_level=float(self.settings.auto_switch_pct),
         )
 
     def _card_actions(self) -> CardActions:

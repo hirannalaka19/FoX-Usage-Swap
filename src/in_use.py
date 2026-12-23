@@ -59,11 +59,13 @@ def claude_in_use(active: Account | None, best: Account | None, now: datetime, w
     return InUse("claude", active.email, where, active.plan, () if note else gauges, note, best_name)
 
 
-def gemini_in_use(state: AgState | None, now: datetime, status: str = "") -> InUse | None:
-    """None when Antigravity is not installed. `status` (e.g. "auto at 95%") replaces open / closed."""
+def gemini_in_use(state: AgState | None, now: datetime, status: str = "",
+                  watch: str = ag.WATCH_ANY) -> InUse | None:
+    """None when Antigravity is not installed. `status` (e.g. "auto at 95%") replaces open / closed.
+    `watch`: which of the account's limits the rings and the best account next go by."""
     if state is None:
         return None
-    best = ag.recommend(state, now)
+    best = ag.recommend(state, now, watch)
     best_name = best.email if best is not None else None
     host = state.current_host()
     if host is None or not host.email:
@@ -73,6 +75,6 @@ def gemini_in_use(state: AgState | None, now: datetime, status: str = "") -> InU
     acct = state.in_use()
     if acct is None:
         return InUse("gemini", host.email, where, None, note="not in FoX's list yet", best=best_name)
-    gauges = gauges_of(acct.windows, now)
+    gauges = gauges_of(ag.watched_windows(acct, watch), now)
     note = "blocked" if acct.blocked else "" if gauges else "usage not readable"
     return InUse("gemini", acct.email, where, acct.plan, () if note else gauges, note, best_name)

@@ -84,9 +84,12 @@ class CompactRow(RedrawCanvas):
         if a.plan and cx + badge_width(self.ui, a.plan) <= right:
             draw_plan_badge(self, self.ui, cx, cy, a.plan, height=16)
 
+    def _meter_windows(self) -> tuple[Window, ...]:
+        return self.acct.windows[:MAX_METERS]
+
     def _draw_meters(self, x: float, right: float, cy: float) -> None:
         s, f = self.s, self.f
-        windows = self.acct.windows[:MAX_METERS]
+        windows = self._meter_windows()
         if not windows:
             self.create_text(x, cy, text="No usage data yet", anchor="w", fill=t.FAINT, font=f.small)
             return

@@ -19,6 +19,21 @@ All notable changes to FoX Usage Swap. The format follows
   account with its limits. Antigravity no longer has to be signed in with it first.
 - An account Google refuses now says why (verify the account, not eligible, region, suspended), and
   when Google asks for verification the card's menu has **Verify in browser**.
+- Gemini cards show both limits of an account, **Gemini Models** and **Claude and GPT models**, each
+  with its 5-hour and weekly ring, side by side. **Gemini: limit to watch** (Settings > Auto-switch:
+  Either, Gemini, Claude/GPT) chooses the one that auto-switch, Best next, "most room left", the
+  "In use now" card, the compact list and the account strip go by.
+- A Gemini card whose saved logins lack the permission Antigravity asks for since 2.43 says **Needs a
+  new sign-in**, with a **Sign in** button, and the "..." menu has **Sign in again…**. Google's page
+  opens with that account offered first. Switching to such an account asks first (Sign in first, or
+  Switch anyway), and Best next and auto-switch choose an account that needs no sign-in while one
+  has room.
+- The notification that the Gemini account in use filled up while Antigravity is open has a **Switch
+  now** button.
+- Claude auto-switch uses an account's own **Switch away at** level and its **Priority**, both set
+  in the card's details. The own level counts for that account instead of the level in Settings, and
+  of the accounts with room the one with the highest priority is used first. The details row says
+  whose level counts: "(this account)" or "(app setting)".
 
 ### Changed
 - The "Gemini switch signs in" setting (App, IDE, CLI, all) is gone: a switch changes the login
@@ -26,6 +41,11 @@ All notable changes to FoX Usage Swap. The format follows
 - Sign in with Google also asks for the permission Antigravity's own sign-in asks for since 2.43, and
   a switch uses a saved login that has it when there is one. Antigravity can sign an account out once
   to renew a login without it.
+- The Gemini account in use is checked every minute, with one request for its limits; every account
+  is still checked in full every 5 minutes. A login's access token is used for the hour it lasts
+  instead of asking Google for a new one at every check. With Gemini auto-switch on, the app checks
+  every minute in the tray too.
+- A long message at the bottom of the window wraps onto up to three lines instead of being cut.
 
 ### Fixed
 - A full uninstall (`--uninstall --purge`) left the saved Gemini accounts and their logins on the PC.
@@ -33,9 +53,15 @@ All notable changes to FoX Usage Swap. The format follows
   the app is signed in with and counts it as the one in use. When Antigravity shares the app's
   sign-in with its command line (its unified session), the old `~/.gemini` login is no longer shown
   as a second "CLI" account, and no switch is offered that would change nothing.
-- A removed Gemini account came back within a minute: FoX copied it in again from Antigravity
-  Manager's leftover files or the signed-in login. Removed accounts are now remembered and stay
-  removed until you add them again with Sign in with Google.
+- A removed Gemini account came back within a minute: FoX copied it in again from leftover account
+  files or the signed-in login. Removed accounts are now remembered and stay removed until you add
+  them again with Sign in with Google.
+- The Gemini model list showed "100% left" for every model. Each model now shows what Google reports
+  for its own limit, the way Antigravity's own window reads it; a model without a number shows none.
+- When Google answered a quota check with an error (too many requests, a server error), the saved
+  numbers were replaced by empty ones. They are now kept, and the failure is written to app.log.
+- A Google sign-in whose limits could not be read right away was thrown away. The login is now kept
+  and its limits come with the next check.
 - Gemini quotas are read from the daily server Antigravity uses, with its sandbox as the fallback.
   The production server is no longer asked: it reports different, wrong numbers.
 

@@ -270,6 +270,23 @@ def ellipsize(font: tkfont.Font, text: str, max_width: float) -> str:
     return text + "…"
 
 
+def wrap(font: tkfont.Font, text: str, max_width: float, max_lines: int) -> list[str]:
+    """`text` broken at spaces into at most `max_lines` lines that fit; what is left over is cut
+    with an ellipsis on the last line."""
+    words, lines, line = text.split(), [], ""
+    for index, word in enumerate(words):
+        longer = f"{line} {word}" if line else word
+        if not line or font.measure(longer) <= max_width:
+            line = longer
+        elif len(lines) == max_lines - 1:
+            line = " ".join([line, *words[index:]])
+            break
+        else:
+            lines.append(line)
+            line = word
+    return [ellipsize(font, part, max_width) for part in (*lines, line)]
+
+
 @dataclass(frozen=True)
 class Ui:
     """Everything a widget needs to draw: shapes cache, fonts and pixel scale."""

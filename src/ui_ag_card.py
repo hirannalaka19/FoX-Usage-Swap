@@ -3,8 +3,10 @@
 A Gemini account is a Google account that Antigravity signs in with. The cards
 share the Claude card's look and its ring gauges (5-hour and weekly quota), and
 add the Antigravity programs signed in with the account and the models it can
-use. Switching rewrites Antigravity's own login; there is no rename, re-login or
-drag to reorder here.
+use. An account with two limits (one for the Gemini models, one for the Claude
+and GPT models) shows both, side by side. Switching rewrites Antigravity's own
+login; there is no rename or drag to reorder here, and "sign in again" is the
+browser sign-in that added the account.
 """
 
 from __future__ import annotations
@@ -14,10 +16,10 @@ from datetime import datetime
 
 import ui_icons as icons
 import ui_theme as t
-from antigravity_data import AgAccount, Host, Model
-from cswap_data import format_age, format_countdown
+from antigravity_data import WATCH_ANY, AgAccount, Host, Model, QuotaGroup, model_left, watched_windows
+from cswap_data import Problem, Window, format_age, format_countdown
 from ui_card import ICON_CHECK, ICON_COPY, ICON_MORE, ICON_SWITCH, ICON_WARN, AccountCard
-from ui_compact import ROW_HEIGHT, CompactRow
+from ui_compact import MAX_METERS, ROW_HEIGHT, CompactRow
 from ui_details import ICON_DOWN, ICON_UP
 from ui_logos import draw_avatar
 from ui_plan import badge_width, draw_plan_badge, draw_sparkle
@@ -29,6 +31,11 @@ IN_USE = "IN USE"
 BEST = "BEST NEXT"
 SPARKLE = 12                      # logical px of the Gemini sparkle in tags
 MODEL_ROW_H = 24
+GROUPS_PER_ROW = 2                # limits drawn side by side
+GROUP_ROW_H = 138                 # a row of limits: its captions, small rings and their texts
+# An account whose saved logins all lack the permission Antigravity now asks for (AgAccount.needs_sign_in).
+SIGN_IN_PROBLEM = Problem(title="Needs a new sign-in", detail="Or Antigravity asks for one after a switch",
+                          severity="warn", offer_relogin=True, action="Sign in")
 
 
 @dataclass(frozen=True)
@@ -41,7 +48,9 @@ class AgCardView:
     command: str = ""
     expanded: bool = False
     recommended: bool = False         # the Gemini account with the most room, not in use
-    auto_pct: None = None             # the shared gauges read it; Antigravity has no auto-switch here
+    auto_pct: float | None = None     # Gemini auto-switch level, marked on the account in use
+    watch: str = WATCH_ANY            # which of the account's limits auto-switch and "best next" go by
+    problem: Problem | None = None    # shown as a banner with a button (SIGN_IN_PROBLEM)
 
 
 def hosts_text(hosts: tuple[Host, ...]) -> str:
@@ -59,10 +68,26 @@ def uses(hosts: tuple[Host, ...]) -> str:
 
 
 def model_line(model: Model, now: datetime) -> str:
-    """'62% left · resets in 3h 10m' for one model."""
-    left = f"{model.pct_left:.0f}% left"
-    countdown = format_countdown(model.resets_at, now) if model.pct_left < 100 else ""
-    return f"{left} · resets in {countdown}" if countdown and countdown != "reset" else left
+    """'62% left · resets in 3h 10m' for one model; "" when Google reports no limit of its own for it."""
+    left = model_left(model, now)
+    if left is None:
+        return ""
+    text = f"{left:.0f}% left"
+    countdown = format_countdown(model.resets_at, now) if left < 100 else ""
+    return f"{text} · resets in {countdown}" if countdown and countdown != "reset" else text
+
+
+def counts(account: AgAccount, group: QuotaGroup, watch: str) -> bool:
+    """Auto-switch and "best next" go by this limit of the account (see antigravity_data.watched_windows)."""
+    return watch == WATCH_ANY or group.kind == watch or all(g.kind != watch for g in account.groups)
+
+
+def limit_tip(group: QuotaGroup, counted: bool, watch: str) -> str:
+    if not counted:
+        return f"{group.name}: shown only. Auto-switch goes by the other limit (Settings, Auto-switch)"
+    if watch == WATCH_ANY:
+        return f"{group.name}: auto-switch and Best next go by whichever limit is fuller"
+    return f"{group.name}: the limit auto-switch and Best next go by"
 
 
 class AntigravityCard(AccountCard):
@@ -73,6 +98,7 @@ class AntigravityCard(AccountCard):
         self._frames = {}
         y = self._draw_header(16 * s)
         y = self._draw_blocked(y)
+        y = self._draw_banner(y)
         y = self._draw_gauges(y)
         y = self._draw_models_row(y) + 10 * s
         if self.view.expanded:
@@ -140,6 +166,35 @@ class AntigravityCard(AccountCard):
                          anchor="w", fill=t.RED, font=f.strong)
         return y + h + 14 * s
 
+    # ----- limits -----
+    def _draw_gauges(self, y: float) -> float:
+        """One limit: the two big rings, as on a Claude card. Two or more: each with its name and
+        small rings, two limits to a row."""
+        groups = self.acct.groups
+        if len(groups) < 2:
+            return super()._draw_gauges(y)
+        for start in range(0, len(groups), GROUPS_PER_ROW):
+            self._draw_limit_row(y, groups[start:start + GROUPS_PER_ROW], start)
+            y += GROUP_ROW_H * self.s
+        return y
+
+    def _draw_limit_row(self, y: float, groups: tuple[QuotaGroup, ...], first: int) -> None:
+        s, f, pad, view = self.s, self.f, self.pad, self.view
+        width = (self.w - 2 * pad) / len(groups)
+        for i, group in enumerate(groups):
+            x = pad + width * i
+            counted = counts(self.acct, group, view.watch)
+            tag = f"limit{first + i}"
+            self.create_text(x + width / 2, y + 6 * s, text=t.ellipsize(f.tiny, group.name.upper(), width - 12 * s),
+                             fill=t.MUTED if counted else t.FAINT, font=f.tiny, tags=(tag,))
+            hover_bind(self, tag, tip=limit_tip(group, counted, view.watch), cursor="arrow")
+            column = width / len(group.windows)
+            for j, win in enumerate(group.windows):
+                self._gauge(x + column * (j + 0.5), y + 20 * s, win, key=f"{group.name}:{win.kind}",
+                            auto=counted, small=True)
+            if i:
+                self.create_line(x, y + 2 * s, x, y + (GROUP_ROW_H - 22) * s, fill=t.EDGE)
+
     # ----- models -----
     def _draw_models_row(self, y: float) -> float:
         """'8 models · checked 2m ago' and the Models toggle."""
@@ -187,15 +242,17 @@ class AntigravityCard(AccountCard):
 
     def _model_row(self, model: Model, x1: float, x2: float, cy: float) -> None:
         s, f = self.s, self.f
-        detail = model_line(model, self.now)
+        left = model_left(model, self.now)
+        detail = model_line(model, self.now)            # "" when the model has no limit of its own
         detail_w = f.small.measure(detail)
-        used = 100.0 - model.pct_left
-        color = t.usage_color(used, None)
+        used = None if left is None else 100.0 - left
+        color = t.FAINT if used is None else t.usage_color(used, None)
         self.create_text(x1, cy, text="●", anchor="w", fill=color, font=f.tiny)
         name_x = x1 + 14 * s
         self.create_text(name_x, cy, text=t.ellipsize(f.body, model.name, x2 - detail_w - 12 * s - name_x),
                          anchor="w", fill=t.TEXT, font=f.body)
-        self.create_text(x2, cy, text=detail, anchor="e", fill=t.MUTED if used < 50 else color, font=f.small)
+        if detail:
+            self.create_text(x2, cy, text=detail, anchor="e", fill=t.MUTED if used < 50 else color, font=f.small)
 
     # ----- switch -----
     def _draw_command(self, y: float) -> float:
@@ -254,16 +311,27 @@ class AntigravityRow(CompactRow):
         self._draw_meters(x, right, 45 * s)
         return h
 
+    def _meter_windows(self) -> tuple[Window, ...]:
+        """The windows of the limit that counts (the fuller of each kind when either does)."""
+        return watched_windows(self.acct, self.view.watch)[:MAX_METERS]
+
     def _draw_switch(self, right: float, h: float) -> float:
+        """The switch button and, for an account that needs it, the sign-in one; returns the free x."""
         s, a, view = self.s, self.acct, self.view
         size = 30 * s
         y1 = (h - size) / 2
-        if view.hosts or a.blocked:
-            return right - 4 * s
-        canvas_button(self, self.ui, (right - size, y1, right, y1 + size), tag="switch", icon=ICON_SWITCH,
-                      fg=t.BRAND, bg=t.BRAND_SOFT, hover=t.BRAND_HOVER, tip=f"Switch Antigravity to {a.name}",
-                      command=lambda: self.actions.switch(a))
-        return right - size - 8 * s
+        if not (view.hosts or a.blocked):
+            canvas_button(self, self.ui, (right - size, y1, right, y1 + size), tag="switch", icon=ICON_SWITCH,
+                          fg=t.BRAND, bg=t.BRAND_SOFT, hover=t.BRAND_HOVER, tip=f"Switch Antigravity to {a.name}",
+                          command=lambda: self.actions.switch(a))
+            right -= size + 4 * s
+        problem = view.problem
+        if problem is not None:
+            canvas_button(self, self.ui, (right - size, y1, right, y1 + size), tag="problem", icon=ICON_WARN,
+                          fg=t.AMBER, bg=t.AMBER_SOFT, hover=t.AMBER_SOFT, tip=f"{problem.title} · {problem.action}",
+                          command=lambda: self.actions.relogin(a))
+            right -= size + 4 * s
+        return right - 4 * s
 
     def _draw_ag_title(self, x: float, right: float, cy: float) -> None:
         s, f, a, view = self.s, self.f, self.acct, self.view

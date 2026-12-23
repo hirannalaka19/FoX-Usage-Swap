@@ -104,6 +104,15 @@ below that level and has no limit used up, and tells you.
 The rule waits 3 minutes after any switch, so fresh usage can arrive before it judges again. Paused
 accounts and accounts with an expired login are never chosen.
 
+Two things can be set for one account, in its card's details:
+
+- **Switch away at**: that account's own 5-hour level. It counts for that account instead of the
+  level in Settings, both for leaving it and for choosing it. The row says whose level counts:
+  "(this account)" or "(app setting)". Edit it and leave the box empty to go back to the app's.
+- **Priority**: when auto-switch picks the next account, the one with the highest priority that has
+  room is used first. Accounts with the same priority go by the most room left. The main account
+  rules above still come first.
+
 Gemini accounts have their own auto-switch, off until you turn it on ("Switch Gemini accounts
 automatically" in the same tab, or click "auto off" under the Antigravity account on the "In use
 now" card). When the account Antigravity uses reaches the chosen level of its 5-hour limit (85, 90,
@@ -111,7 +120,13 @@ now" card). When the account Antigravity uses reaches the chosen level of its 5-
 that is below that level and has weekly room, and tells you. It waits 10 minutes after a switch
 before switching again. If no Gemini account has room, it tells you once. While Antigravity is open a
 switch reloads its window, so FoX does not do that by itself: it tells you once which account has
-room, and you press Switch on that account.
+room, and the notification has a **Switch now** button (or press Switch on that account).
+
+A Gemini account has two limits: one for the Gemini models and one for the Claude and GPT models.
+**Gemini: limit to watch** chooses which one counts: Either (whichever is fuller), Gemini or
+Claude/GPT. Best next, "most room left", the rings on the "In use now" card, the compact list and
+the account strip go by the same choice. An account that needs a new sign-in (see below) is chosen
+only when no other account has room.
 
 ## Gemini accounts
 
@@ -132,9 +147,13 @@ Without Antigravity nothing changes.
 - **All / VSCode / Antigravity** above the search box filters the list: VSCode for Claude accounts,
   Antigravity for Gemini accounts. The same choice is in Settings > Look > Accounts to list. In
   All, the Claude account in use and the Gemini account in use are the first two cards.
-- Each Gemini card shows the 5-hour and weekly quota, IN USE when an Antigravity program is signed
-  in with it, BEST NEXT, and **Models**: the models the account can use with what is left of each,
-  and the ones that are not part of its plan.
+- Each Gemini card shows the account's limits, IN USE when an Antigravity program is signed in with
+  it, and BEST NEXT. An account has two limits, each with a 5-hour and a weekly ring: **Gemini
+  Models**, and **Claude and GPT models** (the other models Antigravity offers). Both are on the
+  card, side by side. Hover a limit's name to see whether auto-switch goes by it.
+- **Models** lists the models the account can use, each with what is left of its own limit and when
+  that resets, the way Antigravity's own window shows it, and the models that are not part of its
+  plan. A model Google reports no number for has none here either.
 - **Switch to this account** signs Antigravity in with that account by rewriting Antigravity's own
   login (kept in Windows Credential Manager). FoX keeps a copy of the login it replaced on your PC, so
   it can switch back, and puts the old login back if the change does not hold.
@@ -149,10 +168,14 @@ Without Antigravity nothing changes.
     Antigravity does not show its terms screen again after a switch.
   - With only a standalone Antigravity CLI signed in, the switch writes its login in `~/.gemini`
     instead.
-- **One more sign-in after a switch**: since version 2.43 Antigravity's sign-in asks Google for one more
+- **Needs a new sign-in**: since version 2.43 Antigravity's sign-in asks Google for one more
   permission, and Antigravity can sign an account out once to get it. FoX's Sign in with Google asks
-  for it too, and a switch uses a login that has it when FoX knows one. For an account you added
-  earlier, press + and sign in with it again, or sign in once inside Antigravity when it asks.
+  for it too, and a switch uses a login that has it when FoX knows one. FoX checks what each saved
+  login may do. A card whose saved logins all lack the permission says **Needs a new sign-in**, with
+  a **Sign in** button (**Sign in again…** in the "..." menu does the same for any account): your
+  browser opens Google's page with that account offered first, and the new login replaces the old
+  one. Nothing is switched. Switching to such an account asks first: **Sign in first**, or **Switch
+  anyway** and sign in inside Antigravity if it asks.
 - The account's email is shown on the card, with a copy button.
 - **Add**: press + and choose **Gemini account** (or + straight away when the filter is on
   Antigravity), then **Sign in with Google**. Your browser opens Google's sign-in page; choose the
@@ -170,10 +193,12 @@ Without Antigravity nothing changes.
 
 The account strip shows the Gemini account in use next to the Claude one. At the top of the screen
 each row is headed like the card: VSCode or Antigravity with its logo and the plan (Pro, Max,
-Ultra, ...), the email of the account in use below. The tray icon's tooltip names it too. Auto-switch, alerts, the tray menu, the taskbar and the
-bubble stay with your Claude accounts.
-The app reads fresh quotas straight from Google (the same endpoints Antigravity uses) at most
-every 5 minutes; in between it shows the last quotas it saved.
+Ultra, ...), the email of the account in use below. The tray icon's tooltip names it too. Alerts,
+the tray menu, the taskbar button and the bubble stay with your Claude accounts.
+The app reads the numbers straight from Google (the same endpoints Antigravity uses): the limits of
+the Gemini account in use every minute, with one small request, and every account in full (plan,
+limits and models) every 5 minutes. In between it shows the last numbers it saved. In the tray,
+with no auto-switch on and no strip or bubble showing, it checks every 5 minutes.
 
 ## Tray, taskbar, bubble and notifications
 
@@ -205,8 +230,10 @@ every 5 minutes; in between it shows the last quotas it saved.
   right-click to close it.
 - **Notifications**: a limit reaches the alert level (80, 90 or 95%), a limit that was nearly full
   resets, a login expires soon, auto-switch moved or is stuck, an account was switched outside the
-  app, an update is out. Usage notifications have "Switch to best" and "Open" buttons. Quiet hours
-  hold pop-ups back; what was held back is shown afterwards.
+  app, an update is out. Usage notifications have "Switch to best" and "Open" buttons. When the
+  Gemini account Antigravity uses fills up while Antigravity is open, the notification has **Switch
+  now**, which switches Antigravity to the account it names. Quiet hours hold pop-ups back; what was
+  held back is shown afterwards.
 
 Notification buttons work through `foxusageswap://` links. A link switches the account directly
 only when it carries a key that the running app made for its own notifications. Any other link

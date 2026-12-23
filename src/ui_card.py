@@ -29,6 +29,8 @@ ICON_NOTE = ""
 COPIED_FEEDBACK_MS = 1400
 RING_FRAMES = 12
 RING_FRAME_MS = 20
+RING_D, RING_STROKE = 76, 7      # a card's usage ring, logical px
+SMALL_RING_D, SMALL_RING_STROKE = 58, 6     # ...when a card shows four of them (two limits)
 
 GAUGE_LABELS = {"five_hour": "5-hour", "seven_day": "7-day"}
 NAME_MIN_W = 120                 # room the account name keeps before status tags shrink to icons
@@ -47,8 +49,9 @@ class CardView:
     note: str = ""
     problem: Problem | None = None
     history: History = ()
-    auto_pct: int | None = None      # auto-switch level, shown on the account in use
+    auto_pct: float | None = None    # the level auto-switch leaves the account in use at (its own or the app's)
     main: bool = False               # the main account for auto-switch
+    app_level: float = 95.0          # the app's auto-switch level, for accounts without one of their own
 
 
 @dataclass(frozen=True)
@@ -188,7 +191,7 @@ class AccountCard(RedrawCanvas):
         if view.expanded:
             y = draw_details(self, self.ui, account=self.acct, now=self.now, x1=self.pad,
                              x2=self.w - self.pad, y=y, note=view.note, history=view.history,
-                             actions=self.actions.details) + 12 * s
+                             actions=self.actions.details, app_level=view.app_level) + 12 * s
         y = self._draw_command(y)
         height = int(y + 16 * s)
         active = in_use(view)
@@ -289,7 +292,10 @@ class AccountCard(RedrawCanvas):
             self._gauge(self.pad + col_w * (i + 0.5), y, win)
         return y + 142 * self.s
 
-    def _gauge(self, cx: float, y: float, win: Window) -> None:
+    def _gauge(self, cx: float, y: float, win: Window, *, key: str | None = None, auto: bool = True,
+               small: bool = False) -> None:
+        """One usage ring with its label, countdown and hint. `key`: what the ring stands for, when a
+        card has two of a kind. `auto`: auto-switch goes by this ring. `small`: one of four in a row."""
         s, f = self.s, self.f
         countdown = format_countdown(win.resets_at, self.now)
         expired = countdown == "reset"
@@ -297,22 +303,25 @@ class AccountCard(RedrawCanvas):
         color = t.FAINT if expired else t.usage_color(win.pct, t.VIOLET if is_model else None)
         marker = None if expired or win.expected_pct is None else win.expected_pct
         marker_color = t.MUTED
-        if win.kind == "five_hour" and self.view.auto_pct is not None:
+        if auto and win.kind == "five_hour" and self.view.auto_pct is not None:
             marker, marker_color = self.view.auto_pct, t.BRAND     # where auto-switch kicks in
-        d = 76 * s
+        d = (SMALL_RING_D if small else RING_D) * s
+        stroke = (SMALL_RING_STROKE if small else RING_STROKE) * s
         target = 0.0 if expired else win.pct
-        key = f"{win.kind}:{win.label}"
+        key = key or f"{win.kind}:{win.label}"
         start = self._ring_pct.get(key, 0.0)
         self._ring_pct[key] = target
         animate = abs(target - start) >= 1.0
-        ring = self.shapes.ring(d, 7 * s, start if animate else target, color, t.TRACK, marker, marker_color,
+        ring = self.shapes.ring(d, stroke, start if animate else target, color, t.TRACK, marker, marker_color,
                                 cache=not animate)
         item = put(self, cx - d / 2, y, ring)
         if animate:
-            self._animate_ring(item, d, start, target, color, marker, marker_color, 1)
+            self._animate_ring(item, (d, stroke), start, target, color, marker, marker_color, 1)
         pct_text = f"{win.pct:.0f}%" if not expired else ("—" if self.acct.stale else "0%")
-        self.create_text(cx, y + d / 2, text=pct_text, fill=t.TEXT if not expired else t.MUTED, font=f.gauge)
-        ly = y + d + 14 * s
+        self.create_text(cx, y + d / 2, text=pct_text, fill=t.TEXT if not expired else t.MUTED,
+                         font=f.strong if small else f.gauge)
+        ly = y + d + (12 if small else 14) * s
+        gap1, gap2 = ((15, 29) if small else (17, 33))
         label = GAUGE_LABELS.get(win.kind, win.label)
         self.create_text(cx, ly, text=label, fill=t.VIOLET if is_model else t.TEXT, font=f.strong)
         if expired:
@@ -320,20 +329,20 @@ class AccountCard(RedrawCanvas):
         else:
             line1 = f"in {countdown}" if countdown else "reset unknown"
             line2, hint_color = self._hint(win)
-        self.create_text(cx, ly + 17 * s, text=line1, fill=t.MUTED, font=f.small)
-        self.create_text(cx, ly + 33 * s, text=line2, fill=hint_color, font=f.small)
+        self.create_text(cx, ly + gap1 * s, text=line1, fill=t.MUTED, font=f.small)
+        self.create_text(cx, ly + gap2 * s, text=line2, fill=hint_color, font=f.small)
 
-    def _animate_ring(self, item: int, d: float, start: float, target: float, color: str,
+    def _animate_ring(self, item: int, size: tuple[float, float], start: float, target: float, color: str,
                       marker: float | None, marker_color: str, step: int) -> None:
         eased = 1 - (1 - step / RING_FRAMES) ** 3
         last = step >= RING_FRAMES
         pct = target if last else start + (target - start) * eased
-        frame = self.shapes.ring(d, 7 * self.s, pct, color, t.TRACK, marker, marker_color, cache=last)
+        frame = self.shapes.ring(*size, pct, color, t.TRACK, marker, marker_color, cache=last)
         self._frames[item] = frame
         self.itemconfigure(item, image=frame)
         if not last:
             self.later(RING_FRAME_MS, lambda: self._animate_ring(
-                item, d, start, target, color, marker, marker_color, step + 1))
+                item, size, start, target, color, marker, marker_color, step + 1))
 
     def _hint(self, win: Window) -> tuple[str, str]:
         if win.pct >= 100 or (win.runs_out_at is not None and win.runs_out_at <= self.now):
@@ -383,7 +392,7 @@ class AccountCard(RedrawCanvas):
         s, pad, a, view = self.s, self.pad, self.acct, self.view
         h = 38 * s
         if in_use(view):
-            text = (f"In use · auto-switch at {view.auto_pct}% of 5-hour" if view.auto_pct is not None
+            text = (f"In use · auto-switch at {view.auto_pct:g}% of 5-hour" if view.auto_pct is not None
                     else "Claude Code is using this account")
             self._status_bar(y, h, text, t.BRAND, t.BRAND_SOFT, ICON_CHECK)
         elif a.needs_relogin:

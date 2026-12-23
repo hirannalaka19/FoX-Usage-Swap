@@ -92,10 +92,11 @@ one has the most room, and moves VSCode or Antigravity to it for you, automatica
     <td colspan="2" valign="top">
       <h4>✦ Gemini accounts too</h4>
       The Gemini accounts you use in <a href="https://antigravity.google">Antigravity</a> appear
-      next to the Claude ones: 5-hour and weekly quota (read straight from Google), the models each
-      account can use, which one Antigravity is signed in with, the best one to switch to, and
-      switch, add and remove. Filter the list to VSCode
-      (Claude), Antigravity (Gemini) or both.
+      next to the Claude ones: both limits of each account (Gemini models, and Claude and GPT
+      models) with their 5-hour and weekly rings, read straight from Google, the models each
+      account can use with what is left of each, which one Antigravity is signed in with, the best
+      one to switch to, and switch, add and remove. Filter the list to VSCode (Claude), Antigravity
+      (Gemini) or both.
     </td>
   </tr>
   <tr>
@@ -171,8 +172,8 @@ For Claude accounts the only request the app sends is to `api.github.com` for th
 list. No account names, emails or usage leave your PC.
 Gemini logins stay on your PC: the app keeps each Gemini account's login token in its own data
 folder only so it can refresh quota and switch, reads fresh quota straight from Google's Cloud
-Code API (the same endpoints Antigravity uses) at most every 5 minutes, and never sends tokens
-or emails anywhere else. See
+Code API (the same endpoints Antigravity uses), every minute for the account in use and every 5
+minutes for the others, and never sends tokens or emails anywhere else. See
 [SECURITY.md](SECURITY.md) for how update downloads and notification links are checked.
 
 ## Contributing

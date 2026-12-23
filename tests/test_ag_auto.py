@@ -127,7 +127,7 @@ def test_the_app_notifies_once_when_the_antigravity_app_needs_a_new_sign_in(make
     app = agt.ag_app(make_app, state=state_of(raw_account("design", five_left=0.04),
                                               raw_account("alpha", five_left=0.9)))
     notes = []
-    monkeypatch.setattr(app, "_notify_once", lambda key, text: notes.append((key, text)))
+    monkeypatch.setattr(app, "_notify_once", lambda key, text, buttons=(): notes.append((key, text)))
     app._run_ag_auto()
     assert calls == [] and app.last_ag_switch_at is None
     assert len(notes) == 1 and "alpha@example.com has room" in notes[0][1] and "close Antigravity" in notes[0][1]
@@ -138,11 +138,11 @@ def test_the_note_does_not_ask_to_close_an_antigravity_that_can_stay_open(make_a
     app.antigravity = state_of(raw_account("design", five_left=0.04), raw_account("alpha", five_left=0.9))
     app.settings = app.settings.with_changes(ag_auto_switch=True)
     notes = []
-    monkeypatch.setattr(app, "_notify_once", lambda key, text: notes.append(text))
+    monkeypatch.setattr(app, "_notify_once", lambda key, text, buttons=(): notes.append(text))
     monkeypatch.setattr(app_antigravity.antigravity_live, "follows_login", lambda: True)
     app._run_ag_auto()
     assert app.switch_calls == []                                  # still your click: its window reloads
-    assert len(notes) == 1 and "press Switch on it" in notes[0] and "close Antigravity" not in notes[0]
+    assert len(notes) == 1 and "Switch now?" in notes[0] and "close Antigravity" not in notes[0]
 
 
 def test_nothing_happens_with_gemini_auto_switch_off(make_app, tmp_path, monkeypatch):

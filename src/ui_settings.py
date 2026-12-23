@@ -92,6 +92,8 @@ SECTIONS: tuple[tuple[str, tuple[Option, ...]], ...] = (
                "Antigravity moves when its account fills up"),
         Option("ag_auto_switch_pct", "Gemini: switch at 5-hour usage", "Or when the weekly limit is used up",
                LEVELS),
+        Option("ag_auto_limit", "Gemini: limit to watch", "Either: whichever of its two limits is fuller",
+               (("any", "Either"), ("gemini", "Gemini"), ("other", "Claude/GPT"))),
     )),
     ("Accounts", (
         Option("signin_browser", "Sign in with my default browser", "Off: a link to open in a private window"),

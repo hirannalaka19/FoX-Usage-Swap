@@ -65,7 +65,7 @@ def set_priority(number: int, priority: int | None) -> SwitchResult:
 def set_threshold(number: int, percent: float | None) -> SwitchResult:
     """Set this account's switch-away point; None returns it to the global default."""
     if percent is None:
-        return _result(["threshold", str(int(number)), "--unset"], "Using the default switch-away point")
+        return _result(["threshold", str(int(number)), "--unset"], "Using the app's switch-away level again")
     return _result(["threshold", str(int(number)), f"{percent:g}"], f"Switch-away point set to {percent:g}%")
 
 

@@ -16,7 +16,7 @@ import auto_rule
 import system_integration as sysint
 import ui_icons as icons
 import ui_theme as t
-from antigravity_data import AgState
+from antigravity_data import WATCH_ANY, AgState, watched_windows
 from cswap_data import effective_pct, recommend
 from tray import TrayAccount, TrayState
 from ui_bubble import Bubble, BubbleView
@@ -28,8 +28,9 @@ CLAUDE_WHERE = "VSCode · Claude Code"
 MAX_STRIP_PARTS = 3                  # limits shown on the taskbar: 5-hour, 7-day and one model
 
 
-def gemini_strip_view(state: AgState | None, now: datetime) -> StripView | None:
-    """The Gemini account Antigravity is using, for the strip; None when no Antigravity program is signed in."""
+def gemini_strip_view(state: AgState | None, now: datetime, watch: str = WATCH_ANY) -> StripView | None:
+    """The Gemini account Antigravity is using, for the strip; None when no Antigravity program is signed in.
+    `watch`: which of the account's limits the numbers are of (see antigravity_data.watched_windows)."""
     host = state.current_host() if state is not None else None
     if host is None or not host.email:
         return None
@@ -42,11 +43,12 @@ def gemini_strip_view(state: AgState | None, now: datetime) -> StripView | None:
             "email": acct.email}
     if acct.blocked:
         return StripView(acct.name, None, (), "blocked", plan, **look)
-    if not acct.windows:
+    windows = watched_windows(acct, watch)
+    if not windows:
         return StripView(acct.name, None, (), "usage not readable", plan, **look)
-    used = [effective_pct(w, now) for w in acct.windows]
+    used = [effective_pct(w, now) for w in windows]
     parts = tuple(Part(GAUGE_LABELS.get(w.kind, w.label), f"{pct:.0f}%", t.usage_status(pct), pct)
-                  for w, pct in zip(acct.windows[:MAX_STRIP_PARTS], used))
+                  for w, pct in zip(windows[:MAX_STRIP_PARTS], used))
     return StripView(acct.name, float(round(max(used))), parts, "", plan, **look)
 
 
@@ -111,7 +113,8 @@ class SurfacesMixin:
     def _tray_status(self, now: datetime) -> tuple[str, str]:
         """(tooltip, status dot) for the account Claude Code is using, then the Gemini one."""
         tooltip, status = self._claude_tray_status(now)
-        return tooltip + gemini_tooltip(gemini_strip_view(self.antigravity, now)), status
+        gemini = gemini_strip_view(self.antigravity, now, self.settings.ag_auto_limit)
+        return tooltip + gemini_tooltip(gemini), status
 
     def _claude_tray_status(self, now: datetime) -> tuple[str, str]:
         active = self._active_account()
@@ -217,7 +220,7 @@ class SurfacesMixin:
     def _strip_view(self, now: datetime) -> StripView:
         """The Claude account in use, followed by the Gemini one when Antigravity is signed in."""
         view = self._claude_strip_view(now)
-        gemini = gemini_strip_view(self.antigravity, now)
+        gemini = gemini_strip_view(self.antigravity, now, self.settings.ag_auto_limit)
         return view if gemini is None else replace(view, others=(gemini,))
 
     def _claude_strip_view(self, now: datetime) -> StripView:

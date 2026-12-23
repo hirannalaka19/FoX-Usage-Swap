@@ -19,7 +19,7 @@ import installer
 import system_integration as sysint
 import toasts
 import ui_theme as t
-from cswap_data import Snapshot, recommend
+from cswap_data import Account, Snapshot, recommend
 from cswap_tools import AutoSwitcher
 from error_log import log_exception
 from resources import is_frozen, launch_command, resource_path
@@ -31,6 +31,7 @@ from version import APP_VERSION
 REBUILD_KEYS = ("theme", "zoom")
 AUTO_KEYS = ("auto_switch_pct", "auto_weekly_pct", "auto_model", "return_main", "main_priority",
              "auto_leave_unknown")
+AG_AUTO_KEYS = ("ag_auto_switch", "ag_auto_switch_pct", "ag_auto_limit")
 SURFACE_KEYS = ("taskbar_progress", "tray_number")
 MAX_ALERT_LINES = 3
 SAVE_DELAY_MS = 800
@@ -173,6 +174,8 @@ class SystemMixin:
             self.show_window()
         elif command[0] not in toasts.GUARDED:
             self._handle_tray(command)
+        elif command[0] == "agswitch":
+            self._handle_ag_link(command[1], toasts.trusted(request, self.link_key))
         elif self.snapshot is None:
             self.pending_request = request           # carried out once the accounts are known
         elif toasts.trusted(request, self.link_key):
@@ -269,8 +272,10 @@ class SystemMixin:
             self._render()
             if key in SURFACE_KEYS:
                 self._update_surfaces()
-            if key in ("ag_auto_switch", "ag_auto_switch_pct"):
+            if key in AG_AUTO_KEYS:
                 self._run_ag_auto()
+            if key == "ag_auto_switch" and value:
+                self._reschedule_refresh()           # fresh numbers every minute, from the tray too
             if key in AUTO_KEYS and self.snapshot is not None:
                 self._run_auto_rule(self.snapshot)
             if key == "app_updates" and value:
@@ -317,10 +322,10 @@ class SystemMixin:
         self.settings = self.settings.with_changes(auto_switch=enabled)
         self._save_settings()
         self._render()
-        level = self.settings.auto_switch_pct
+        level = auto_rule.level_text(self._auto_level())
         main = self._main_account()
         extra = f" · main account {main.name}" if main else ""
-        self.toast.show(f"Auto-switch on: moves at {level}% of the 5-hour limit{extra}" if enabled
+        self.toast.show(f"Auto-switch on: moves at {level} of the 5-hour limit{extra}" if enabled
                         else "Auto-switch is off", "info")
         if enabled and self.snapshot is not None:
             self._run_auto_rule(self.snapshot)      # act now if the account is already past the level
@@ -344,6 +349,13 @@ class SystemMixin:
             self._notify_once(f"{source.email.lower()}|auto-unknown|{now.date()}",
                               f"Auto-switch can't see {source.name}'s usage right now, so it can't act "
                               "until the next good reading.")
+
+    def _auto_level(self, acct: Account | None = None) -> float:
+        """The 5-hour level auto-switch uses for an account (the one in use unless given): its own
+        "Switch away at" when it has one, else the app's."""
+        acct = acct if acct is not None else self._active_account()
+        policy = self._auto_policy()
+        return auto_rule.level_for(acct, policy) if acct is not None else policy.level
 
     def _auto_policy(self) -> auto_rule.Policy:
         s = self.settings
