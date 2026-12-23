@@ -36,6 +36,5 @@ Never include real tokens, backup files or account email addresses in a report.
   redirects to GitHub's own servers only. A release without a SHA-256 checksum is refused, and the
   new `.exe` is checked against size and checksum before it replaces the old one. If the swap
   fails, the old version is put back.
-- The app itself connects only to `api.github.com` (updates), to PyPI at most once a day (the cswap
-  version) and, when you have Gemini accounts, to Google's sign-in and Cloud Code servers. Account
-  names, emails and usage are not sent anywhere else.
+- The app itself connects only to GitHub (updates) and, when you have Gemini accounts, to Google's
+  sign-in and Cloud Code servers. Account names, emails and usage are not sent anywhere else.
