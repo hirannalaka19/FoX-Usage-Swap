@@ -109,9 +109,9 @@ automatically" in the same tab, or click "auto off" under the Antigravity accoun
 now" card). When the account Antigravity uses reaches the chosen level of its 5-hour limit (85, 90,
 95 or 98%), or its weekly limit is used up, the app switches Antigravity to the best Gemini account
 that is below that level and has weekly room, and tells you. It waits 10 minutes after a switch
-before switching again. If no Gemini account has room, it tells you once. Antigravity can only be
-switched while it is closed, so when it is open FoX tells you once which account has room: close
-Antigravity and press Switch on that account.
+before switching again. If no Gemini account has room, it tells you once. While Antigravity is open a
+switch reloads its window, so FoX does not do that by itself: it tells you once which account has
+room, and you press Switch on that account.
 
 ## Gemini accounts
 
@@ -136,14 +136,24 @@ Without Antigravity nothing changes.
   in with it, BEST NEXT, and **Models**: the models the account can use with what is left of each,
   and the ones that are not part of its plan.
 - **Switch to this account** signs Antigravity in with that account by rewriting Antigravity's own
-  login (kept in Windows Credential Manager). Antigravity rewrites that login while it is open, so FoX
-  asks you to close it first: close Antigravity (your chats are kept) and press **Switch now**. If it
-  is still open, FoX asks again until it is closed. Then FoX changes the login, checks it, and opens
-  Antigravity again with the new account. When Antigravity is already closed, the switch happens at
-  once. FoX keeps a copy of the login it replaced on your PC, so it can switch back, and puts the old
-  login back if the change does not hold. With only a standalone Antigravity CLI signed in, the switch
-  writes its login in `~/.gemini` instead. The account's email is shown on the card, with a copy
-  button.
+  login (kept in Windows Credential Manager). FoX keeps a copy of the login it replaced on your PC, so
+  it can switch back, and puts the old login back if the change does not hold.
+  - **Antigravity is open** (version 2.43 or newer): it stays open. FoX changes the login and brings
+    Antigravity's window to the front; Antigravity sees the new login and reloads its window with that
+    account. If FoX does not see that happen, it says so and tells you what to do.
+  - **An older Antigravity is open**: it has to be closed for the switch. FoX asks you to close it
+    (your chats are kept) and press **Switch now**, asks again until it is closed, then changes the
+    login and opens Antigravity again.
+  - **Antigravity is closed**: the switch happens at once.
+  - FoX also notes the account in Antigravity's settings file as the one that signed in last, so
+    Antigravity does not show its terms screen again after a switch.
+  - With only a standalone Antigravity CLI signed in, the switch writes its login in `~/.gemini`
+    instead.
+- **One more sign-in after a switch**: since version 2.43 Antigravity's sign-in asks Google for one more
+  permission, and Antigravity can sign an account out once to get it. FoX's Sign in with Google asks
+  for it too, and a switch uses a login that has it when FoX knows one. For an account you added
+  earlier, press + and sign in with it again, or sign in once inside Antigravity when it asks.
+- The account's email is shown on the card, with a copy button.
 - **Add**: press + and choose **Gemini account** (or + straight away when the filter is on
   Antigravity), then **Sign in with Google**. Your browser opens Google's sign-in page; choose the
   account and allow access. Google sends the browser back to a one-time address on your PC that only
@@ -278,15 +288,21 @@ Everything the app stores is in `%APPDATA%\FoXUsageSwap\`:
 | `app.log` | Unexpected errors, if any |
 | `update\` | A downloaded update, until it is installed |
 
+Gemini accounts are in `%APPDATA%\FoX Usage Swap\gemini\`: each account's email, last limits and Google
+login, and a copy of the Antigravity login the last switch replaced. The logins are not encrypted, so
+never share that folder.
+
 Role, organization and per-account settings are read from the profile section of each account's
 saved data, never its tokens. The app never reads or stores a Claude login itself.
 
 ## Uninstall
 
 Windows Settings > Apps > Installed apps > FoX Usage Swap > Uninstall. This removes the app, its
-shortcuts and its registry entries, and keeps your settings and history. To remove those too, run
+shortcuts and its registry entries, and keeps your settings, history and saved Gemini accounts. To
+remove those too, run
 `"%LOCALAPPDATA%\Programs\FoX Usage Swap\FoXUsageSwap.exe" --uninstall --purge` instead, or delete
-`%APPDATA%\FoXUsageSwap` afterwards. Your accounts are not touched either way.
+`%APPDATA%\FoXUsageSwap` and `%APPDATA%\FoX Usage Swap` afterwards. Claude Code and Antigravity stay
+signed in either way.
 
 ## Troubleshooting
 

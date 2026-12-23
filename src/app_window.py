@@ -470,6 +470,8 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
             self._after_fetch()
         elif kind == "antigravity":
             self._on_antigravity(payload)
+        elif kind == "ag_unsure":
+            self._ask_if_followed(payload)
         elif kind == "versions":
             self._on_versions(payload)
         elif kind.startswith("app_"):

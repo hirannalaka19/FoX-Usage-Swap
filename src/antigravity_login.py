@@ -3,11 +3,11 @@
 Antigravity 2.x keeps the Google login its app and command line share (its "unified
 session") in Windows Credential Manager, entry `gemini:antigravity-unified`: UTF-8 JSON
 with the tokens, `auth_method: consumer`, `unified: true`, the account's email and a
-`writer_id`. Antigravity renews and rewrites that login while it is open, so FoX writes
-it only once Antigravity is closed (the caller checks). FoX keeps a copy of the login it
-replaces (in its own folder, and as a login of that account so it can switch back),
-reads the entry back to check the write, and puts the old login back if the check fails.
-Tokens are never logged or shown.
+`writer_id`. An open Antigravity follows a changed login from version 2.43 (see
+antigravity_live); an older one may write its own back, so there the caller makes sure
+Antigravity is closed first. FoX keeps a copy of the login it replaces (in its own folder,
+and as a login of that account so it can switch back), reads the entry back to check the
+write, and puts the old login back if the check fails. Tokens are never logged or shown.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import error_log
 import gemini_store
 
 TARGET = "gemini:antigravity-unified"
@@ -121,12 +122,14 @@ def _keep_old(blob: bytes, doc: dict | None) -> None:
 
 def switch_app(email: str, access: str, refresh: str, expires_in: int, *,
                store: Store | None = None, now: datetime | None = None) -> None:
-    """Make Antigravity's login the given account's. Antigravity must be closed. Raises AppLoginError."""
+    """Make Antigravity's login the given account's. Raises AppLoginError. Antigravity must be closed,
+    unless it follows a changed login (antigravity_live)."""
     store = store or windows_store()
     email = email.strip().lower()
     old_blob = store.read(TARGET)
-    if old_blob:
-        _keep_old(old_blob, parse(old_blob))
+    old = parse(old_blob)
+    if old_blob and (old is None or old["token"]["refresh_token"] != refresh):     # not the same login again
+        _keep_old(old_blob, old)
     doc = build(email, access, refresh, expires_in, now or datetime.now(timezone.utc))
     try:
         store.write(TARGET, USER, json.dumps(doc, separators=(",", ":")).encode("utf-8"))
@@ -137,4 +140,7 @@ def switch_app(email: str, access: str, refresh: str, expires_in: int, *,
         if old_blob:
             store.write(TARGET, USER, old_blob)
         raise AppLoginError("Antigravity's login did not change; it was left as it was.")
-    gemini_store.set_app_email(email)
+    try:
+        gemini_store.set_app_email(email)
+    except OSError as exc:             # the login is changed; Antigravity notes the account itself later
+        error_log.write(f"Could not note the new account in Antigravity's app_storage.json: {exc.strerror}")

@@ -34,6 +34,7 @@ SCOPES = (
     "https://www.googleapis.com/auth/userinfo.profile",
     "https://www.googleapis.com/auth/cclog",
     "https://www.googleapis.com/auth/experimentsandconfigs",
+    gemini_api.AICODE_SCOPE,
 )
 DONE_PAGE = ("<!doctype html><meta charset=utf-8><title>FoX Usage Swap</title>"
              "<body style='font-family:Segoe UI,sans-serif;background:#0d0e10;color:#eee;padding:48px'>"

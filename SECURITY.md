@@ -19,17 +19,23 @@ Never include real tokens, backup files or account email addresses in a report.
 
 ## What the app does to stay safe
 
-- It never reads or stores a login itself. Logins stay with [cswap](https://pypi.org/project/claude-swap/);
+- It never reads or stores a Claude login itself. Those stay with [cswap](https://pypi.org/project/claude-swap/);
   the app only reads the profile part of cswap's files, never tokens.
-- Gemini accounts are read with Antigravity Manager's `am list --json`, whose answer includes
-  each account's OAuth tokens. The app keeps only the email, name, plan, quota and model list; the
-  tokens are dropped as soon as the answer is read and are never stored, logged or shown, and error
-  messages about `am` never include its output.
+- Gemini accounts are different: to read their limits and to switch Antigravity, the app keeps each
+  account's Google login (OAuth tokens) in `%APPDATA%\FoX Usage Swap\gemini` on your PC. The files are
+  not encrypted; other Windows users without administrator rights cannot read them. The tokens are sent
+  only to Google and are never logged or shown.
+- A Gemini switch rewrites Antigravity's own login in Windows Credential Manager. The login it replaces
+  is saved in the same folder first, the new one is read back, and the old one is put back if the
+  change did not hold.
+- The browser sign-in for a Gemini account comes back to a one-time address on your PC
+  (`127.0.0.1`), and an answer that does not belong to that sign-in is refused.
 - `foxusageswap://` links from notifications switch the account only when they carry a key made by
   the running app for its own notifications. Any other link opens the window and asks first.
 - Self-update downloads only from this repository's GitHub releases, over HTTPS, following
   redirects to GitHub's own servers only. A release without a SHA-256 checksum is refused, and the
   new `.exe` is checked against size and checksum before it replaces the old one. If the swap
   fails, the old version is put back.
-- The only network request the app makes itself is to `api.github.com` (and, at most once a day, to
-  PyPI for the cswap version). No account names, emails or usage leave your PC.
+- The app itself connects only to `api.github.com` (updates), to PyPI at most once a day (the cswap
+  version) and, when you have Gemini accounts, to Google's sign-in and Cloud Code servers. Account
+  names, emails and usage are not sent anywhere else.

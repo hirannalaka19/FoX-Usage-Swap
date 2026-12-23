@@ -101,6 +101,46 @@ def test_a_write_that_does_not_stick_puts_the_old_login_back():
     assert store.doc()["id_token_email"] == "old@example.com" and store.writes == 2
 
 
+def test_writing_the_same_login_again_keeps_the_backup_of_the_account_before_it():
+    store = FakeStore(antigravity_doc())
+    login.switch_app("new@example.com", "a", "new-refresh", 3600, store=store, now=NOW)
+    login.switch_app("new@example.com", "b", "new-refresh", 3600, store=store, now=NOW)      # "Open again"
+    assert json.loads(login.backup_path().read_text(encoding="utf-8"))["id_token_email"] == "old@example.com"
+    assert store.doc()["token"]["access_token"] == "b"
+
+
+def test_a_settings_file_antigravity_holds_open_does_not_fail_the_switch(monkeypatch):
+    import error_log
+
+    def held(_email):
+        raise PermissionError(13, "in use by another program")
+    monkeypatch.setattr(gemini_store, "set_app_email", held)
+    store = FakeStore(antigravity_doc())
+    login.switch_app("new@example.com", "a", "new-refresh", 3600, store=store, now=NOW)
+    assert store.doc()["id_token_email"] == "new@example.com"
+    logged = error_log.log_path().read_text(encoding="utf-8")
+    assert "app_storage.json" in logged and "new@example.com" not in logged
+
+
+def test_a_file_another_program_holds_for_a_moment_is_written_after_it_lets_go(monkeypatch):
+    storage = gemini_store.antigravity_app_dir() / "app_storage.json"
+    _write(storage, {"keep": "this"})
+    real_replace, waits = gemini_store.os.replace, []
+
+    def replace(tmp, path):
+        if len(waits) < 2:
+            raise PermissionError(13, "in use by another program")
+        real_replace(tmp, path)
+    monkeypatch.setattr(gemini_store.os, "replace", replace)
+    monkeypatch.setattr(gemini_store.time, "sleep", waits.append)
+    gemini_store.set_app_email("new@example.com")
+    assert len(waits) == 2 and gemini_store.app_email() == "new@example.com"
+    monkeypatch.setattr(gemini_store.os, "replace", lambda *_a: (_ for _ in ()).throw(PermissionError(13, "held")))
+    with pytest.raises(PermissionError):
+        gemini_store.set_app_email("other@example.com")
+    assert [p.name for p in storage.parent.iterdir()] == ["app_storage.json"]        # nothing left behind
+
+
 def test_a_first_switch_works_without_an_old_login():
     store = FakeStore()
     login.switch_app("new@example.com", "a", "r", 3600, store=store, now=NOW)

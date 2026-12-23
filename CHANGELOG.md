@@ -7,11 +7,14 @@ All notable changes to FoX Usage Swap. The format follows
 ## [Unreleased]
 
 ### Added
-- **Switch to this account** now switches the Antigravity app itself: FoX asks you to close
-  Antigravity, waits until it is closed, rewrites Antigravity's login in Windows Credential Manager,
-  checks it, and opens Antigravity again with the new account. The replaced login is kept on your PC
-  so you can switch back, and put back if the change does not hold. Gemini auto-switch does the same
-  when Antigravity is closed, and tells you once when it is open.
+- **Switch to this account** now switches the Antigravity app itself, by rewriting Antigravity's
+  login in Windows Credential Manager and checking it. Antigravity can stay open (version 2.43 or
+  newer): FoX brings its window to the front, and Antigravity takes the new login and reloads the
+  window. If FoX does not see that happen, it says what to do. An older Antigravity has to be closed:
+  FoX asks you to, waits until it is, and opens it again with the new account. The replaced login is
+  kept on your PC so you can switch back, and put back if the change does not hold. Gemini
+  auto-switch does the same when Antigravity is closed, and tells you once which account has room
+  when it is open.
 - Sign in with Google: + > Gemini account opens Google's sign-in page in your browser and adds the
   account with its limits. Antigravity no longer has to be signed in with it first.
 - An account Google refuses now says why (verify the account, not eligible, region, suspended), and
@@ -20,8 +23,12 @@ All notable changes to FoX Usage Swap. The format follows
 ### Changed
 - The "Gemini switch signs in" setting (App, IDE, CLI, all) is gone: a switch changes the login
   Antigravity's app and command line share.
+- Sign in with Google also asks for the permission Antigravity's own sign-in asks for since 2.43, and
+  a switch uses a saved login that has it when there is one. Antigravity can sign an account out once
+  to renew a login without it.
 
 ### Fixed
+- A full uninstall (`--uninstall --purge`) left the saved Gemini accounts and their logins on the PC.
 - The "in use" Gemini account was the CLI's, not the Antigravity app's. FoX now reads the account
   the app is signed in with and counts it as the one in use. When Antigravity shares the app's
   sign-in with its command line (its unified session), the old `~/.gemini` login is no longer shown

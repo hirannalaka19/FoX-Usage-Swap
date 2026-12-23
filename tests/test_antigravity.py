@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import antigravity_data as ag  # noqa: E402
 import view  # noqa: E402
 from antigravity_data import AgState, AmError, Host  # noqa: E402
+from gemini_api import Renewed  # noqa: E402
 
 NOW = datetime.now(timezone.utc)
 SECRET = "ya29.secret-access-token"
@@ -282,6 +283,54 @@ def test_a_switch_is_not_written_if_antigravity_opened_again_meanwhile(make_app,
     assert calls == [] and "close it" in base.toast_text(app).lower()
 
 
+def follows_login(monkeypatch, followed):
+    """An Antigravity that follows a changed login; `followed` is what its log shows after a switch."""
+    waits = []
+    live = app_antigravity.antigravity_live
+    monkeypatch.setattr(live, "follows_login", lambda: True)
+    monkeypatch.setattr(live, "followed", lambda since: waits.append(since) or followed)
+    return waits
+
+
+def test_an_open_antigravity_is_switched_without_closing_it(make_app, monkeypatch):
+    app, _calls, _opened = app_only_app(make_app, monkeypatch, [True])
+    waits, events = follows_login(monkeypatch, True), []
+    monkeypatch.setattr(ag, "switch", lambda acct, target: events.append((acct.id, target)))
+    monkeypatch.setattr(ag, "open_antigravity", lambda: events.append("to the front"))
+    app._ask_ag_switch(app.antigravity.by_email("research@example.com"))
+    base_pump(app, lambda: events and not app.ag_switching)
+    assert events == [("id-research", "app"), "to the front"]      # its focus makes it take the login
+    assert len(waits) == 1 and base.dialogs(app) == []
+    assert "Antigravity now uses Research" in base.toast_text(app)
+
+
+def test_if_an_open_antigravity_does_not_react_fox_says_what_to_do(make_app, monkeypatch):
+    running = [True]
+    app, calls, opened = app_only_app(make_app, monkeypatch, running)
+    follows_login(monkeypatch, False)
+    app._ask_ag_switch(app.antigravity.by_email("research@example.com"))
+    base_pump(app, lambda: base.dialogs(app) and not app.ag_switching)
+    (dialog,) = base.dialogs(app)
+    text = dialog_text(dialog)
+    assert "research@example.com" in text and "Click" in text and "Open again" in text
+    assert "now uses" not in base.toast_text(app)                  # not claimed, it was not seen
+    dialog._confirm()                                              # "Open again" while it is still open
+    (dialog,) = base.dialogs(app)
+    assert "still open" in dialog_text(dialog) and len(calls) == 1
+    running[0] = False
+    dialog._confirm()
+    base_pump(app, lambda: len(calls) == 2 and not app.ag_switching)
+    assert opened == [True, True] and "Antigravity now uses Research" in base.toast_text(app)
+
+
+def test_a_switch_says_when_antigravity_may_ask_for_one_more_sign_in(make_app, monkeypatch):
+    app, _calls, _opened = app_only_app(make_app, monkeypatch, [False])
+    monkeypatch.setattr(ag, "switch", lambda acct, target: True)
+    app._ask_ag_switch(app.antigravity.by_email("research@example.com"))
+    base_pump(app, lambda: not app.ag_switching)
+    assert "may ask Research to sign in once" in base.toast_text(app)
+
+
 def test_without_an_app_login_the_clis_account_is_in_use():
     state = make_loader([account_record("design"), account_record("research")], active="research@example.com",
                         app=None)()
@@ -320,7 +369,7 @@ def test_switch_refreshes_the_login_and_writes_it():
     applied = {}
     (a,) = ag.parse_accounts(json.dumps([account_record("design")]))
     ag.switch(a, "all",
-              refresh_token=lambda saved: ("fresh-access", 3600),
+              refresh_token=lambda saved: Renewed("fresh-access", 3600),
               record_for=lambda e: {"token": {"refresh_token": "r"}},
               apply=lambda email, token, exp: applied.update(email=email, token=token))
     assert applied == {"email": "design@example.com", "token": "fresh-access"}
@@ -337,7 +386,7 @@ def test_an_app_switch_writes_antigravitys_login_with_a_login_google_accepts():
     def refresh(saved):
         if saved == "dead":
             raise ag.gemini_api.GeminiApiError("Google would not refresh this account's login (invalid_grant)")
-        return "fresh-access", 3599
+        return Renewed("fresh-access", 3599)
     ag.switch(a, "app", refresh_token=refresh, record_for=lambda e: record,
               candidates=lambda r: [r["token"], *r["other_logins"]], adopt=lambda e, t: adopted.append(t),
               apply_app=lambda email, access, refresh_token, expires: written.update(
@@ -346,13 +395,41 @@ def test_an_app_switch_writes_antigravitys_login_with_a_login_google_accepts():
     assert adopted == [{"refresh_token": "works"}]
 
 
+def switch_with_scopes(scopes):
+    """An app switch of an account with one login per entry of `scopes` ({refresh token: scope Google
+    reports}); returns (the refresh token written, the logins adopted, what switch() answers)."""
+    written, adopted = [], []
+    (a,) = ag.parse_accounts(json.dumps([account_record("design")]))
+    logins = [{"refresh_token": name} for name in scopes]
+    answer = ag.switch(a, "app", refresh_token=lambda saved: Renewed("access", 3599, scopes[saved]),
+                       record_for=lambda e: {"email": e}, candidates=lambda r: logins,
+                       adopt=lambda e, t: adopted.append(t["refresh_token"]),
+                       apply_app=lambda email, access, refresh, expires: written.append(refresh))
+    return written, adopted, answer
+
+
+BASIC = "openid https://www.googleapis.com/auth/cloud-platform"
+FULL = f"{BASIC} {ag.gemini_api.AICODE_SCOPE}"
+
+
+def test_an_app_switch_prefers_the_login_with_every_permission_antigravity_asks_for():
+    # Antigravity signs an account out to renew a login without it, so a complete one is used first.
+    assert switch_with_scopes({"older": BASIC, "complete": FULL}) == (["complete"], ["complete"], False)
+    assert switch_with_scopes({"complete": FULL, "older": BASIC}) == (["complete"], [], False)
+
+
+def test_an_app_switch_reports_when_no_login_has_every_permission():
+    assert switch_with_scopes({"older": BASIC, "oldest": BASIC}) == (["older"], [], True)
+    assert switch_with_scopes({"unreported": ""}) == (["unreported"], [], False)      # not known: not claimed
+
+
 def test_an_app_switch_that_windows_refuses_is_reported():
     (a,) = ag.parse_accounts(json.dumps([account_record("design")]))
 
     def refuse(*_args):
         raise ag.antigravity_login.AppLoginError("Antigravity's login did not change; it was left as it was.")
     with pytest.raises(AmError, match="left as it was"):
-        ag.switch(a, "app", refresh_token=lambda s: ("x", 60), record_for=lambda e: {"token": {"refresh_token": "r"}},
+        ag.switch(a, "app", refresh_token=lambda s: Renewed("x", 60), record_for=lambda e: {"token": {"refresh_token": "r"}},
                   candidates=lambda r: [r["token"]], adopt=lambda e, t: None, apply_app=refuse)
 
 

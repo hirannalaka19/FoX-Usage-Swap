@@ -194,6 +194,12 @@ def cleanup_env(folders: list[Path], pid: int, base: dict[str, str] | None = Non
             "FOX_FOLDERS": "|".join(str(folder) for folder in folders)}
 
 
+def data_folders() -> list[Path]:
+    """Everything the app keeps: settings and history, and the Gemini accounts with their logins."""
+    base = Path(os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming"))
+    return [base / "FoXUsageSwap", base / "FoX Usage Swap"]
+
+
 def uninstall(purge_data: bool = False) -> None:
     """Remove shortcuts and registry entries, then delete the install folder once this process exits."""
     _shortcuts(None)
@@ -205,10 +211,7 @@ def uninstall(purge_data: bool = False) -> None:
             winreg.DeleteValue(key, RUN_VALUE)
     except (OSError, ImportError):
         pass
-    folders = [install_dir()]
-    if purge_data:
-        base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-        folders.append(Path(base) / "FoXUsageSwap")
+    folders = [install_dir(), *(data_folders() if purge_data else ())]
     # The exe cannot delete itself while running: a hidden helper waits for this process to end.
     present = [folder for folder in folders if folder.exists()]
     if present:

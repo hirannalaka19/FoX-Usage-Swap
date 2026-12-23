@@ -322,7 +322,7 @@ def with_hosts(accounts: tuple[AgAccount, ...], hosts: tuple[Host, ...]) -> tupl
 def refresh_quota(record: dict,
                   candidates: Callable[[dict], list[dict]] | None = None,
                   adopt: Callable[[str, dict], None] | None = None,
-                  refresh_token: Callable[[str], tuple[str, int]] | None = None,
+                  refresh_token: Callable[[str], gemini_api.Renewed] | None = None,
                   fetch: Callable[..., dict] | None = None) -> dict | None:
     """Fetch fresh quota for one stored account from Google. None when it has no saved login.
 
@@ -336,7 +336,7 @@ def refresh_quota(record: dict,
     last: gemini_api.GeminiApiError | None = None
     for index, token in enumerate(logins):
         try:
-            access, _expires = refresh_token(token["refresh_token"])
+            access = refresh_token(token["refresh_token"]).access_token
         except gemini_api.GeminiApiError as exc:
             last = exc
             continue
@@ -454,29 +454,42 @@ def delete(account: AgAccount, forget: Callable[[str], None] = gemini_store.dele
     forget(account.email)
 
 
-def _working_login(record: dict, email: str, refresh_token, candidates, adopt) -> tuple[dict, str, int]:
-    """The first of the account's logins Google renews: (that login, access token, expires in)."""
+def _complete(renewed: gemini_api.Renewed) -> bool:
+    """The login has the newest permission Antigravity's own sign-in asks for."""
+    return gemini_api.AICODE_SCOPE in renewed.scope.split()
+
+
+def _working_login(record: dict, email: str, refresh_token, candidates, adopt) -> tuple[dict, gemini_api.Renewed]:
+    """The account's login to give Antigravity, renewed by Google: the first complete one, or else the
+    first that Google renews. Antigravity can sign an account out to renew a login that is not complete."""
     tokens = candidates(record)
     if not tokens:
         raise AmError("This account has no saved login. Add it again with + and Sign in with Google.")
     last: Exception | None = None
+    best: tuple[dict, gemini_api.Renewed] | None = None
     for token in tokens:
         try:
-            access, expires = refresh_token(token["refresh_token"])
+            renewed = refresh_token(token["refresh_token"])
         except gemini_api.GeminiApiError as exc:
             last = exc
             continue
-        if token is not tokens[0]:
-            adopt(email, token)
-        return token, access, expires
-    raise AmError(str(last))
+        if _complete(renewed):
+            best = (token, renewed)
+            break
+        best = best or (token, renewed)
+    if best is None:
+        raise AmError(str(last))
+    if best[0] is not tokens[0]:
+        adopt(email, best[0])
+    return best
 
 
 def switch(account: AgAccount, target: str = "app", *, refresh_token=None, record_for=None, apply=None,
-           apply_app=None, candidates=None, adopt=None) -> None:
-    """Sign Antigravity in with this account. "app": rewrite Antigravity's own login (the app and
-    its command line share it; Antigravity must be closed). Otherwise: write it into ~/.gemini for a
-    standalone Antigravity CLI."""
+           apply_app=None, candidates=None, adopt=None) -> bool:
+    """Sign Antigravity in with this account. "app": rewrite Antigravity's own login, which the app and
+    its command line share (while it is open, only a version that follows it: see antigravity_live).
+    Otherwise: write it into ~/.gemini for a standalone Antigravity CLI. True when Antigravity may ask
+    this account to sign in once more, because its login lacks a permission Antigravity now asks for."""
     refresh_token = refresh_token or gemini_api.refresh_access_token
     record_for = record_for or gemini_store.record_for
     apply = apply or gemini_store.apply_switch
@@ -488,20 +501,22 @@ def switch(account: AgAccount, target: str = "app", *, refresh_token=None, recor
     if not isinstance(record, dict):
         raise AmError("This Gemini account is no longer in the store.")
     if target == "app":
-        token, access, expires = _working_login(record, account.email, refresh_token,
-                                                candidates or gemini_store.login_candidates,
-                                                adopt or gemini_store.adopt_token)
+        login, renewed = _working_login(record, account.email, refresh_token,
+                                        candidates or gemini_store.login_candidates,
+                                        adopt or gemini_store.adopt_token)
         try:
-            (apply_app or antigravity_login.switch_app)(account.email, access, token["refresh_token"], expires)
+            (apply_app or antigravity_login.switch_app)(account.email, renewed.access_token,
+                                                        login["refresh_token"], renewed.expires_in)
         except antigravity_login.AppLoginError as exc:
             raise AmError(str(exc)) from None
-        return
+        return bool(renewed.scope) and not _complete(renewed)
     token = record.get("token") if isinstance(record.get("token"), dict) else {}
     saved = token.get("refresh_token")
     if not isinstance(saved, str) or not saved:
         raise AmError("This account has no saved login. Sign into it once inside Antigravity.")
     try:
-        access, expires = refresh_token(saved)
+        renewed = refresh_token(saved)
     except gemini_api.GeminiApiError as exc:
         raise AmError(str(exc)) from None
-    apply(account.email, access, int(time.time()) + expires)
+    apply(account.email, renewed.access_token, int(time.time()) + renewed.expires_in)
+    return False

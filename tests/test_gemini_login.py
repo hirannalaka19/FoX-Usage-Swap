@@ -31,6 +31,7 @@ def test_the_sign_in_page_asks_for_offline_access_with_antigravitys_scopes():
     assert query["redirect_uri"] == ["http://127.0.0.1:5000/oauth-callback"] and query["state"] == ["st4te"]
     assert query["access_type"] == ["offline"] and query["prompt"] == ["consent"]
     assert "https://www.googleapis.com/auth/cloud-platform" in query["scope"][0].split()
+    assert "https://www.googleapis.com/auth/aicode" in query["scope"][0].split()      # asked for since 2.43
     assert query["client_id"][0].endswith(".apps.googleusercontent.com")
 
 

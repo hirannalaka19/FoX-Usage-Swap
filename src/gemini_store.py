@@ -24,6 +24,7 @@ TOKEN_KEYS = ("access_token", "refresh_token", "id_token", "token_type")
 APP_LOGIN_KEY = "agy.onboarding.lastLoginUsername"      # the Antigravity app's own sign-in, in app_storage.json
 CREATE_NO_WINDOW = 0x08000000
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+REPLACE_WAITS_S = (0.05, 0.1, 0.15, 0.2)  # before trying again to replace a file another program has open
 
 
 def data_dir() -> Path:
@@ -113,12 +114,25 @@ def _read_json(path: Path) -> object | None:
         return None
 
 
+def _replace(tmp: Path, path: Path) -> None:
+    """Put `tmp` in the place of `path`, waiting a moment while another program has that file open."""
+    for wait in (*REPLACE_WAITS_S, None):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if wait is None:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(wait)
+
+
 def _write_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     with tmp.open("w", encoding="utf-8", newline="\n") as handle:
         json.dump(value, handle, indent=2)
-    os.replace(tmp, path)
+    _replace(tmp, path)
 
 
 def _record_email(record: object) -> str | None:

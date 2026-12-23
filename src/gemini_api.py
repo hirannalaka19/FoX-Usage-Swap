@@ -22,6 +22,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import NamedTuple
 
 # Antigravity's public desktop OAuth client (shipped in Antigravity and the open-source Antigravity
 # Manager, the same for every user). Google states that installed-app client secrets are not treated
@@ -32,6 +33,8 @@ CLIENT_ID = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleuserconte
 CLIENT_SECRET = os.environ.get("FOX_GEMINI_OAUTH_SECRET") or "-".join(
     ("GOCSPX", "K58FWR486LdLJ1mLB8sXC4z6qDAf"))
 TOKEN_URL = "https://oauth2.googleapis.com/token"
+# Antigravity's sign-in asks for this since 2.43. It can sign an account out once to renew a login without it.
+AICODE_SCOPE = "https://www.googleapis.com/auth/aicode"
 
 # Egress identity Google's Cloud Code API expects (must contain "antigravity").
 USER_AGENT = "antigravity/hub/2.34.0 (aidev_client; os_type=windows; arch=amd64; cl=1026637980)"
@@ -77,8 +80,15 @@ def post_json(url: str, token: str, payload: dict) -> Response:
     return _post(url, headers, json.dumps(payload).encode("utf-8"))
 
 
-def refresh_access_token(refresh_token: str, poster_form=None) -> tuple[str, int]:
-    """A fresh (access_token, expires_in) for the refresh token. Raises GeminiApiError."""
+class Renewed(NamedTuple):
+    """A login Google renewed."""
+    access_token: str
+    expires_in: int
+    scope: str = ""                     # its permissions, space separated; "" when Google did not say
+
+
+def refresh_access_token(refresh_token: str, poster_form=None) -> Renewed:
+    """A fresh access token for the refresh token. Raises GeminiApiError."""
     form = urllib.parse.urlencode({
         "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET,
         "grant_type": "refresh_token", "refresh_token": refresh_token,
@@ -90,8 +100,9 @@ def refresh_access_token(refresh_token: str, poster_form=None) -> tuple[str, int
         reason = data.get("error") if isinstance(data, dict) else None
         why = f" ({reason})" if isinstance(reason, str) and re.fullmatch(r"[a-z_]{1,40}", reason) else ""
         raise GeminiApiError(f"Google would not refresh this account's login{why}; sign in again in Antigravity.")
-    expires = data.get("expires_in")
-    return data["access_token"], int(expires) if isinstance(expires, (int, float)) else 3600
+    expires, scope = data.get("expires_in"), data.get("scope")
+    return Renewed(data["access_token"], int(expires) if isinstance(expires, (int, float)) else 3600,
+                   scope if isinstance(scope, str) else "")
 
 
 def exchange_code(code: str, redirect_uri: str, poster_form=None) -> dict:

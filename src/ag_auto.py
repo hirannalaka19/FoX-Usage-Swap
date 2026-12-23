@@ -5,9 +5,9 @@ limit reaches the chosen level, or its weekly limit is used up. It moves to the
 best account next (ag.recommend: no Antigravity program uses it, most room left),
 but only when that one is below the level and has weekly room itself. After a
 switch it waits COOLDOWN before switching again, so quota that is slow to update
-cannot make it hop back and forth. FoX can switch the Antigravity app only while
-it is closed: when the app is open, it says once which account has room
-("manual") so you can close Antigravity and switch.
+cannot make it hop back and forth. While the Antigravity app is open a switch
+reloads its window, so it never happens by itself then: it says once which
+account has room ("manual"), and you press Switch.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ WEEK_FULL = 100.0
 @dataclass(frozen=True)
 class AgDecision:
     action: str                         # "none" | "switch" | "stuck" (needs a switch, nowhere to go)
-                                        # | "manual" (the app is open: it must be closed to switch)
+                                        # | "manual" (the app is open: a switch is your click)
     target: AgAccount | None = None
     reason: str = ""                    # "design@example.com reached 96% of its 5-hour limit"
     key: str = ""                       # for "stuck": the same until the account's limit resets
