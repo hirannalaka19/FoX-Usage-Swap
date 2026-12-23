@@ -18,15 +18,13 @@ from ui_details import DetailActions, History, draw_details, draw_info_row
 from ui_logos import draw_avatar
 from ui_plan import draw_plan_badge
 from ui_shapes import hold, put
-from ui_widgets import ButtonItems, canvas_button, hover_bind, reset_canvas
+from ui_widgets import canvas_button, hover_bind, reset_canvas
 
-ICON_COPY = ""
 ICON_CHECK = ""
 ICON_MORE = ""
 ICON_WARN = ""
 ICON_SWITCH = ""
 ICON_NOTE = ""
-COPIED_FEEDBACK_MS = 1400
 RING_FRAMES = 12
 RING_FRAME_MS = 20
 RING_D, RING_STROKE = 76, 7      # a card's usage ring, logical px
@@ -56,7 +54,6 @@ class CardView:
 
 @dataclass(frozen=True)
 class CardActions:
-    copy: Callable[[str], None]
     switch: Callable[[Account], None]
     relogin: Callable[[Account], None]
     rename: Callable[[Account], None]
@@ -192,7 +189,7 @@ class AccountCard(RedrawCanvas):
             y = draw_details(self, self.ui, account=self.acct, now=self.now, x1=self.pad,
                              x2=self.w - self.pad, y=y, note=view.note, history=view.history,
                              actions=self.actions.details, app_level=view.app_level) + 12 * s
-        y = self._draw_command(y)
+        y = self._draw_switch_row(y)
         height = int(y + 16 * s)
         active = in_use(view)
         self.hover_background(self.w, height, 16 * s, active)
@@ -370,23 +367,7 @@ class AccountCard(RedrawCanvas):
             put(self, pad, y, self.shapes.rounded(fill_w, h, h / 2, t.usage_color(spend.pct, t.BLUE)))
         return y + 22 * s
 
-    # ----- switch command -----
-    def _draw_command(self, y: float) -> float:
-        s, pad, f, a = self.s, self.pad, self.f, self.acct
-        h = 40 * s
-        put(self, pad, y, self.shapes.rounded(self.w - 2 * pad, h, 10 * s, t.BG, t.EDGE, s))
-        right = self.w - pad - 5 * s
-        cw = 34 * s
-        copy = canvas_button(self, self.ui, (right - cw, y + 5 * s, right, y + h - 5 * s), tag="copy",
-                             icon=ICON_COPY, fg=t.BLUE, bg=t.BLUE_SOFT, hover=t.BLUE_HOVER, radius=7 * s,
-                             tip="Copy the switch command", command=lambda: self._copy(copy))
-        self.create_text(pad + 14 * s, y + h / 2, text="›", anchor="w", fill=t.BRAND, font=f.mono)
-        room = right - cw - pad - 34 * s
-        cmd = t.ellipsize(f.mono, a.switch_command, room)
-        self.create_text(pad + 28 * s, y + h / 2, text=cmd, anchor="w", fill=t.TEXT, font=f.mono, tags=("cmd",))
-        self.tag_bind("cmd", "<Double-Button-1>", lambda _e: self._copy(copy))
-        return self._draw_switch_row(y + h + 8 * s)
-
+    # ----- switch -----
     def _draw_switch_row(self, y: float) -> float:
         """Switch button, or a bar saying why switching is not offered."""
         s, pad, a, view = self.s, self.pad, self.acct, self.view
@@ -412,9 +393,3 @@ class AccountCard(RedrawCanvas):
         if icon:
             self.create_text(x, y + h / 2, text=icon, anchor="w", fill=fg, font=f.icon_small)
         self.create_text(x + icon_w, y + h / 2, text=text, anchor="w", fill=fg, font=f.strong)
-
-    def _copy(self, items: ButtonItems) -> None:
-        self.actions.copy(self.acct.switch_command)
-        if items.icon is not None:
-            self.itemconfigure(items.icon, text=ICON_CHECK, fill=t.GREEN)
-            self.later(COPIED_FEEDBACK_MS, lambda: self.itemconfigure(items.icon, text=ICON_COPY, fill=t.BLUE))

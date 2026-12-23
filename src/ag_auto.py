@@ -75,7 +75,8 @@ def pick_target(state: AgState, now: datetime, level: float, watch: str = WATCH_
     pool: list[tuple[float, AgAccount]] = []
     for acct in state.accounts:
         room = ag.room_left(acct, now, watch)
-        if acct.active or acct.blocked or room is None or room <= 0.0 or _full(acct, level, now, watch):
+        if (acct.active or acct.blocked or acct.locked or room is None or room <= 0.0
+                or _full(acct, level, now, watch)):
             continue
         pool.append((room, acct))
     return ag.prefer_ready(pool)

@@ -556,7 +556,7 @@ def test_a_switch_signs_antigravity_in_with_the_account(make_app, monkeypatch):
     base_pump(app, lambda: calls and not app.ag_switching)
     assert calls == [("id-alpha", "app")]
     assert base.toast_text(app).endswith("Antigravity now uses Alpha")
-    assert app.rows[alpha.key].view.command == "alpha@example.com"
+    assert app.rows[alpha.key].view.account.email == "alpha@example.com"
 
 
 def test_a_second_click_does_not_start_a_second_switch(make_app, monkeypatch):
@@ -701,7 +701,8 @@ def test_sign_in_with_google_adds_the_account_and_says_so(make_app, monkeypatch)
     import gemini_login
     app = ag_app(make_app)
     signed = []
-    monkeypatch.setattr(gemini_login, "sign_in", lambda hint=None: signed.append(hint) or "new@example.com")
+    monkeypatch.setattr(gemini_login, "sign_in",
+                        lambda hint=None, dropped=None: signed.append(hint) or "new@example.com")
     app._ask_add_gemini()
     (dialog,) = base.dialogs(app)
     dialog._confirm()                                    # "Sign in with Google"
@@ -712,13 +713,48 @@ def test_sign_in_with_google_adds_the_account_and_says_so(make_app, monkeypatch)
 def test_a_failed_google_sign_in_is_reported_and_can_be_tried_again(make_app, monkeypatch):
     import gemini_login
 
-    def refused(hint=None):
+    def refused(hint=None, dropped=None):
         raise gemini_login.GeminiLoginError("The Google sign-in was not finished in time. Try again.")
     monkeypatch.setattr(gemini_login, "sign_in", refused)
     app = ag_app(make_app)
     app._sign_in_gemini()
     base_pump(app, lambda: "not finished in time" in base.toast_text(app))
     assert not app.ag_signing_in
+
+
+def test_pressing_add_again_starts_the_google_sign_in_over(make_app, monkeypatch):
+    import gemini_login
+    app = ag_app(make_app)
+    waits = []
+
+    def sign_in(hint=None, dropped=None):
+        waits.append(dropped)
+        if len(waits) == 1:                              # the first page is closed without an answer
+            assert dropped.wait(5)
+            raise gemini_login.SignInDropped("replaced")
+        return "new@example.com"
+    monkeypatch.setattr(gemini_login, "sign_in", sign_in)
+    app._sign_in_gemini()
+    base_pump(app, lambda: len(waits) == 1)
+    assert app.ag_signing_in
+    app._ask_add_gemini()                                # + again: no "already open", it starts over
+    (dialog,) = base.dialogs(app)
+    assert "still waiting in your browser is dropped" in dialog_text(dialog)
+    dialog._confirm()
+    base_pump(app, lambda: "Added new@example.com" in base.toast_text(app) and not app.ag_signing_in)
+    assert waits[0].is_set() and not waits[1].is_set()
+    for _ in range(30):                                  # the dropped one ends without a word
+        app.root.update()
+        time.sleep(0.01)
+    assert "Added new@example.com" in base.toast_text(app) and not app.errors
+
+
+def test_a_sign_in_dialog_says_nothing_about_dropping_when_none_is_waiting(make_app):
+    app = ag_app(make_app)
+    app._ask_add_gemini()
+    (dialog,) = base.dialogs(app)
+    assert "dropped" not in dialog_text(dialog)
+    base.close_dialogs(app)
 
 
 def test_add_account_goes_straight_to_the_kind_the_filter_shows(make_app, monkeypatch):

@@ -95,6 +95,25 @@ def test_account_without_fable_reports_none():
     assert load().accounts[0].has_fable is False
 
 
+def test_a_missing_account_tool_says_what_to_install():
+    # The real finder is closed for every test (conftest), so this is the text it raises.
+    import cswap_data
+    import cswap_version
+    assert "is not installed" in cswap_data.MISSING_TOOL
+    assert cswap_data.MISSING_TOOL.endswith("Install it with: uv tool install claude-swap")
+    assert cswap_version.UPGRADE_HINT == "uv tool upgrade claude-swap"
+
+
+def test_reading_problems_are_said_in_plain_words():
+    import cswap_data
+    with pytest.raises(cswap_data.CswapError, match="in a form the app cannot read"):
+        cswap_data.parse_snapshot("not json")
+    with pytest.raises(cswap_data.CswapError, match="account list is missing"):
+        cswap_data.parse_snapshot("{}")
+    newer = cswap_data.parse_snapshot(json.dumps({"schemaVersion": 99, "accounts": []}))
+    assert newer.notices == ("The account data has a newer format (version 99). Some details may be missing.",)
+
+
 def test_switch_command_prefers_alias():
     assert load().accounts[1].switch_command == "cswap switch work"
 

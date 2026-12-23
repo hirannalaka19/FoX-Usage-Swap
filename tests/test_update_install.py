@@ -549,6 +549,16 @@ def test_everything_the_exe_bundles_is_where_the_build_looks():
     assert build_exe.build_command()[-1].endswith("FoXUsageSwap.pyw")
 
 
+def test_the_build_leaves_out_libraries_the_app_never_imports():
+    import build_exe
+    command = build_exe.build_command()
+    left_out = [command[i + 1] for i, part in enumerate(command) if part == "--exclude-module"]
+    assert left_out == ["numpy", "yaml", "charset_normalizer"]
+    sources = "\n".join(path.read_text(encoding="utf-8") for path in build_exe.SRC.glob("*.py*"))
+    for module in left_out:
+        assert f"import {module}" not in sources and f"from {module}" not in sources
+
+
 def test_release_helper_bumps_only_the_version_line():
     import release
     text = '"""doc"""\n\nAPP_VERSION = "1.1.0"\nGITHUB_REPO = "example/app"\n'

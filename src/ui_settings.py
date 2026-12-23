@@ -10,7 +10,7 @@ import app_settings as cfg
 import monitors
 import ui_icons as icons
 import ui_theme as t
-from cswap_version import UPGRADE_HINT, is_newer
+from cswap_version import is_newer
 from system_integration import HOTKEY_BEST_TEXT, HOTKEY_TEXT
 from ui_shapes import hold, put
 from ui_widgets import MenuItem, PopupMenu, canvas_button, draw_segmented, draw_toggle, hover_bind, reset_canvas
@@ -27,7 +27,6 @@ class SettingsState:
     has_tray: bool
     accounts: tuple[tuple[str, str], ...] = ()     # (email, name) for the main-account choice
     models: tuple[str, ...] = ()                    # model limit names seen in your accounts
-    cswap_version: str | None = None
     app_version: str = ""
     app_latest: str | None = None
     app_checking: bool = False
@@ -41,7 +40,7 @@ class Option:
     label: str
     caption: str
     choices: tuple[tuple[object, str], ...] = ()    # fixed choices; none and no `kind` = on/off toggle
-    kind: str = ""                                  # "models" | "account" | "cswap" | "app" | "buttons"
+    kind: str = ""                                  # "models" | "account" | "app" | "buttons"
     buttons: tuple[tuple[str, str], ...] = ()       # kind "buttons": (label, action key)
 
 
@@ -105,7 +104,6 @@ SECTIONS: tuple[tuple[str, tuple[Option, ...]], ...] = (
     ("Updates", (
         Option("app", "FoX Usage Swap", "", kind="app"),
         Option("app_updates", "Look for app updates", "Checks GitHub once a day"),
-        Option("cswap", "cswap", "", kind="cswap"),
     )),
 )
 
@@ -115,13 +113,6 @@ ROW_H, WIDTH, NAV_W, HEAD_H, FOOT_H = 52, 680, 172, 58, 66
 
 def model_choices(models: tuple[str, ...]) -> list[tuple[object, str]]:
     return [("", "Any model"), *((name, name) for name in models)]
-
-
-def version_caption(state: SettingsState) -> str:
-    """The installed cswap; FoX does not update it (update it with UPGRADE_HINT yourself)."""
-    if not state.cswap_version:
-        return "Version unknown"
-    return f"{state.cswap_version} installed · update it yourself: {UPGRADE_HINT}"
 
 
 def app_caption(state: SettingsState) -> str:
@@ -214,9 +205,7 @@ class SettingsDialog(tk.Toplevel):
         if disabled:
             c.create_text(pad, cy + 9 * s, text=caption, anchor="w", fill=t.FAINT, font=f.small)
             return
-        if option.kind == "cswap":
-            left, caption = self._draw_cswap_row(state, right, cy), version_caption(state)
-        elif option.kind == "app":
+        if option.kind == "app":
             left, caption = self._draw_app_row(state, right, cy), app_caption(state)
         elif option.kind == "buttons":
             left = self._draw_buttons(option, right, cy)
@@ -252,10 +241,6 @@ class SettingsDialog(tk.Toplevel):
             left = self._small_button(left, cy, label, f"btn-{option.key}-{i}", lambda k=key: self._change(k, None))
             left -= 8 * self.ui.s
         return left
-
-    def _draw_cswap_row(self, state: SettingsState, right: float, cy: float) -> float:
-        """No buttons: FoX only shows which cswap is installed."""
-        return right
 
     def _draw_app_row(self, state: SettingsState, right: float, cy: float) -> float:
         busy = state.app_checking or bool(state.app_busy)

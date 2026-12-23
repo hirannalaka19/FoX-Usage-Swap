@@ -22,12 +22,14 @@ Never include real tokens, backup files or account email addresses in a report.
 - It never reads or stores a Claude login itself. Those stay with [cswap](https://pypi.org/project/claude-swap/);
   the app only reads the profile part of cswap's files, never tokens.
 - Gemini accounts are different: to read their limits and to switch Antigravity, the app keeps each
-  account's Google login (OAuth tokens) in `%APPDATA%\FoX Usage Swap\gemini` on your PC. The files are
-  not encrypted; other Windows users without administrator rights cannot read them. The tokens are sent
-  only to Google and are never logged or shown.
+  account's Google login (OAuth tokens) in `%APPDATA%\FoX Usage Swap\gemini` on your PC. The logins
+  in those files are encrypted with Windows' data protection (DPAPI) for your Windows account: a copy
+  of the files cannot be opened on another PC or by another Windows account. A program that runs as
+  you can still ask Windows to open them, as the app itself does. The tokens are sent only to Google
+  and are never logged or shown.
 - A Gemini switch rewrites Antigravity's own login in Windows Credential Manager. The login it replaces
-  is saved in the same folder first, the new one is read back, and the old one is put back if the
-  change did not hold.
+  is saved in the same folder first, encrypted the same way, the new one is read back, and the old
+  one is put back if the change did not hold.
 - The browser sign-in for a Gemini account comes back to a one-time address on your PC
   (`127.0.0.1`), and an answer that does not belong to that sign-in is refused.
 - `foxusageswap://` links from notifications switch the account only when they carry a key made by

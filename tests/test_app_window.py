@@ -160,6 +160,20 @@ def test_reorder_by_menu_and_by_drag(make_app, monkeypatch):
     assert app.settings.sort == "custom" and app.drag is None and not app.errors
 
 
+@pytest.mark.parametrize("flag,chats", [("1", "open chats follow on their next message"),
+                                        (None, "an open chat asks once which account to use")])
+def test_the_switch_message_says_what_open_chats_do(make_app, monkeypatch, flag, chats):
+    if flag:
+        monkeypatch.setenv("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", flag)      # Claude Code's own switch
+    app = make_app()
+    monkeypatch.setattr(app_actions, "switch_account", lambda n: SwitchResult(True, "ok"))
+    app._ask_switch(app._account_by_number(3))
+    kind, (ok, message) = app.results.get(timeout=5)
+    assert ok and message == f"Now using work · {chats}"
+    app._handle_result(kind, (ok, message))
+    assert not app.errors
+
+
 def test_switch_reports_result_and_guards(make_app, monkeypatch):
     app = make_app()
     monkeypatch.setattr(app_actions, "switch_account", lambda n: SwitchResult(True, "ok"))
@@ -249,7 +263,10 @@ def test_cswap_failure_shows_message_card(tmp_path, monkeypatch):
     while app.loading and time.time() < deadline:
         root.update()
         time.sleep(0.01)
-    assert app.status == "Could not read cswap" and app.snapshot is None
+    assert app.status == "Could not read the accounts" and app.snapshot is None
+    shown = " ".join(app.message.itemcget(i, "text") for i in app.message.find_all()
+                     if app.message.type(i) == "text")
+    assert "The accounts could not be read" in shown and "cswap was not found" in shown
     app.quit()
 
 
@@ -386,7 +403,7 @@ def test_sign_in_is_refused_when_cswap_is_too_old(make_app, monkeypatch):
     monkeypatch.setattr(app_actions, "start_relogin", lambda a, browser=False: started.append(a.name) or FakeProc())
     app.cswap_version = "1.3.9"
     app._ask_relogin(app._account_by_number(3))
-    assert started == [] and not dialogs(app) and "needs cswap 1.4.0" in toast_text(app)
+    assert started == [] and not dialogs(app) and "needs claude-swap 1.4.0 or newer" in toast_text(app)
     app.chrome_keys.pop("notices", None)
     assert any(not n.action and "too old" in n.text for n in app._notices())
 

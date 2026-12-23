@@ -46,13 +46,13 @@ def _result(args: list[str], success: str) -> SwitchResult:
     try:
         proc = _run_cswap(args)
     except subprocess.TimeoutExpired:
-        return SwitchResult(ok=False, message="cswap took too long.")
+        return SwitchResult(ok=False, message="That took too long.")
     except (OSError, CswapError) as exc:
         return SwitchResult(ok=False, message=str(exc))
     if proc.returncode == 0:
         return SwitchResult(ok=True, message=success)
     lines = [ln.strip() for ln in (proc.stderr or proc.stdout).splitlines() if ln.strip()]
-    return SwitchResult(ok=False, message=lines[-1] if lines else "cswap refused the change.")
+    return SwitchResult(ok=False, message=lines[-1] if lines else "The change was refused.")
 
 
 def set_priority(number: int, priority: int | None) -> SwitchResult:

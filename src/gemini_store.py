@@ -1,12 +1,17 @@
-"""Where Gemini accounts live on disk, without Antigravity Manager.
+"""Where Gemini accounts live on disk.
 
 FoX keeps its own copy of each Gemini account (email, login tokens and the last
-quota) under the app's data folder, one JSON file per account in the same shape
-Antigravity Manager used. It is seeded once from any accounts the manager left
-behind, and it also picks up whichever account Antigravity itself is signed in
-with (`~/.gemini`), so signing into a new account inside Antigravity adds it
-here. Switching writes the chosen account's login back to `~/.gemini` so
-Antigravity uses it.
+quota) under the app's data folder, one JSON file per account. It also picks up
+whichever account a standalone Antigravity CLI is signed in with (`~/.gemini`),
+and a switch keeps the login Antigravity was using, so an account signed in
+inside Antigravity is added here.
+
+The logins in a file are sealed for this Windows account (see win_seal): the
+email and the last quota stay readable, the tokens do not. Files an older
+version wrote as plain text are sealed the first time they are read. Logins that
+cannot be opened (the files came from another PC or Windows account, or the
+Windows password was reset) are left as they are and count as no login until the
+account is signed in again (`locked`).
 
 Token fields are kept only so switching and quota refresh work. They are never
 logged, shown or copied anywhere else.
@@ -20,8 +25,18 @@ import subprocess
 import time
 from pathlib import Path
 
+import error_log
+import win_seal
+
 TOKEN_KEYS = ("access_token", "refresh_token", "id_token", "token_type")
 LOGIN_KEYS = (*TOKEN_KEYS, "scope")     # a login as FoX keeps it: its tokens and what it may do (its permissions)
+LOGIN_FIELDS = ("token", "other_logins")                # the parts of an account record that hold logins
+SEALED_KEY = "sealed_logins"            # those parts in a file, as only this Windows account can read them
+SEALED_TEXT_KEY = "sealed"              # a whole text kept that way (write_sealed)
+LOGIN_BACKUP_NAME = "antigravity-login-backup.json"     # the login of Antigravity's that the last switch replaced
+LOCKED_NOTE = ("The saved logins of a Gemini account could not be opened: Windows encrypts them for the Windows "
+               "account that saved them. Sign in to that account again in the app.")
+PLAIN_NOTE = "Windows could not encrypt the saved Gemini logins, so they are kept as plain files for now."
 APP_LOGIN_KEY = "agy.onboarding.lastLoginUsername"      # the Antigravity app's own sign-in, in app_storage.json
 CREATE_NO_WINDOW = 0x08000000
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -47,8 +62,8 @@ def antigravity_app_dir() -> Path:
     return Path(base) / "Antigravity"
 
 
-def tools_accounts_dir() -> Path:
-    return Path.home() / ".antigravity_tools" / "accounts"
+def login_backup_path() -> Path:
+    return data_dir() / LOGIN_BACKUP_NAME
 
 
 def antigravity_installed() -> bool:
@@ -136,6 +151,64 @@ def _write_json(path: Path, value: object) -> None:
     _replace(tmp, path)
 
 
+_noted: set[str] = set()                # problems already written to the log in this run of the app
+
+
+def _note_once(message: str) -> None:
+    if message not in _noted:
+        _noted.add(message)
+        error_log.write(message)
+
+
+def _seal(text: str) -> str | None:
+    """`text` sealed for this Windows account and checked to open again. None, noted once in the
+    log, where Windows cannot do that."""
+    sealed = win_seal.seal(text)
+    if sealed is not None and win_seal.unseal(sealed) == text:
+        return sealed
+    _note_once(PLAIN_NOTE)
+    return None
+
+
+def _open_logins(record: object) -> object:
+    """A record from a file with its logins readable again. When they cannot be opened it keeps
+    them sealed and has no login (see `locked`)."""
+    if not isinstance(record, dict) or not isinstance(record.get(SEALED_KEY), str):
+        return record
+    opened = win_seal.unseal(record[SEALED_KEY])
+    try:
+        logins = json.loads(opened) if opened is not None else None
+    except ValueError:
+        logins = None
+    if not isinstance(logins, dict):
+        _note_once(LOCKED_NOTE)
+        return record
+    rest = {key: value for key, value in record.items() if key != SEALED_KEY and key not in LOGIN_FIELDS}
+    return {**rest, **{key: logins[key] for key in LOGIN_FIELDS if key in logins}}
+
+
+def _sealed_form(record: dict) -> dict:
+    """The record as it goes into its file: the logins sealed for this Windows account. They stay as
+    they are where Windows cannot seal them. Newly saved logins take the place of ones that could
+    not be opened."""
+    logins = {key: record[key] for key in LOGIN_FIELDS if key in record}
+    if not logins:
+        return record                   # no login to seal; ones that could not be opened stay sealed
+    sealed = _seal(json.dumps(logins, separators=(",", ":")))
+    if sealed is None:
+        return {key: value for key, value in record.items() if key != SEALED_KEY}
+    rest = {key: value for key, value in record.items() if key not in LOGIN_FIELDS}
+    return {**rest, SEALED_KEY: sealed}
+
+
+def _read_record(path: Path) -> object | None:
+    return _open_logins(_read_json(path))
+
+
+def _write_record(path: Path, record: dict) -> None:
+    _write_json(path, _sealed_form(record))
+
+
 def _record_email(record: object) -> str | None:
     if isinstance(record, dict) and isinstance(record.get("email"), str) and "@" in record["email"]:
         return record["email"].strip().lower()
@@ -158,19 +231,6 @@ def removed_emails() -> set[str]:
 
 def _set_removed(emails: set[str]) -> None:
     _write_json(removed_path(), sorted(emails))
-
-
-def _seed_from_tools(dest: Path) -> None:
-    """Copy accounts Antigravity Manager left behind into our store, except ones the user removed."""
-    source = tools_accounts_dir()
-    if not source.is_dir():
-        return
-    removed = removed_emails()
-    for path in source.glob("*.json"):
-        record = _read_json(path)
-        email = _record_email(record)
-        if email is not None and email not in removed and not (dest / f"{_slug(email)}.json").exists():
-            _write_json(dest / f"{_slug(email)}.json", record)
 
 
 def set_app_email(email: str) -> None:
@@ -219,21 +279,23 @@ def _merge_active(dest: Path) -> None:
     if login is None or login["email"] in removed_emails():
         return
     path = dest / f"{_slug(login['email'])}.json"
-    existing = _read_json(path)
+    existing = _read_record(path)
     if not isinstance(existing, dict):
-        _write_json(path, login)
+        _write_record(path, login)
         return
+    if locked(existing):
+        return      # its logins cannot be opened now: a look that runs every minute must not replace them
     token = existing.get("token") if isinstance(existing.get("token"), dict) else {}
     if not _refresh_of(token):
         existing["token"] = {**token, **login["token"]}
-        _write_json(path, existing)
+        _write_record(path, existing)
         return
     # Never replace a stored login: the one in ~/.gemini may be refused by Google (it is the agy
     # CLI's), and overwriting a working login left the account's quota stuck. Keep it to try too.
     known = {_refresh_of(t) for t in (token, *_other_logins(existing))}
     if _refresh_of(login["token"]) not in known:
         existing["other_logins"] = [*_other_logins(existing), login["token"]]
-        _write_json(path, existing)
+        _write_record(path, existing)
 
 
 def _refresh_of(token: object) -> str | None:
@@ -246,30 +308,22 @@ def _other_logins(record: dict) -> list[dict]:
     return [t for t in others if _refresh_of(t)] if isinstance(others, list) else []
 
 
-def _manager_login(email: str) -> dict | None:
-    """The login Antigravity Manager kept for this account, if its leftovers are still there."""
-    source = tools_accounts_dir()
-    if not source.is_dir():
-        return None
-    for path in source.glob("*.json"):
-        record = _read_json(path)
-        if _record_email(record) == email.lower():
-            token = record.get("token")
-            return token if _refresh_of(token) else None
-    return None
-
-
 def login_candidates(record: dict) -> list[dict]:
     """Every login known for an account, the stored one first: the ones to try when refreshing."""
-    email = _record_email(record)
     stored = record.get("token") if isinstance(record, dict) else None
-    found = [stored, *(_other_logins(record) if isinstance(record, dict) else []),
-             _manager_login(email) if email else None]
+    found = [stored, *(_other_logins(record) if isinstance(record, dict) else [])]
     out: list[dict] = []
     for token in found:
         if _refresh_of(token) and _refresh_of(token) not in {_refresh_of(t) for t in out}:
             out.append(token)
     return out
+
+
+def locked(record: object) -> bool:
+    """The account's saved logins are there but cannot be opened: Windows sealed them for another
+    Windows account or on another PC, or no longer has the key (a reset Windows password). The
+    account has no login until it is signed in again; the new login takes their place."""
+    return isinstance(record, dict) and isinstance(record.get(SEALED_KEY), str) and not login_candidates(record)
 
 
 def write_private(path: Path, text: str) -> None:
@@ -278,6 +332,68 @@ def write_private(path: Path, text: str) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
+
+
+def _sealed_text(text: str) -> str | None:
+    """The sealed value, when `text` is a file's content as write_sealed keeps it."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    sealed = data.get(SEALED_TEXT_KEY) if isinstance(data, dict) and len(data) == 1 else None
+    return sealed if isinstance(sealed, str) else None
+
+
+def write_sealed(path: Path, text: str) -> None:
+    """Keep a text in a file that only this Windows account can read back (read_sealed). Where
+    Windows cannot seal it, it is kept as it is, in the user's own AppData."""
+    sealed = _seal(text)
+    if sealed is None:
+        write_private(path, text)
+    else:
+        _write_json(path, {SEALED_TEXT_KEY: sealed})
+
+
+def read_sealed(path: Path) -> str | None:
+    """The text write_sealed kept in the file. None when there is no file or it cannot be opened."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    sealed = _sealed_text(text)
+    return text if sealed is None else win_seal.unseal(sealed)
+
+
+def _seal_login_backup() -> None:
+    """Seal the copy of Antigravity's replaced login that an older version left as plain text."""
+    path = login_backup_path()
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return
+    if not text.strip() or _sealed_text(text) is not None:
+        return
+    sealed = _seal(text)
+    if sealed is not None:
+        _rewrite(path, {SEALED_TEXT_KEY: sealed})
+
+
+def _seal_plain(path: Path, raw: dict, record: dict) -> None:
+    """Seal an account file whose logins an older version left as plain text."""
+    if not any(key in raw for key in LOGIN_FIELDS):
+        return
+    stored = _sealed_form(record)
+    if not any(key in stored for key in LOGIN_FIELDS):
+        _rewrite(path, stored)
+
+
+def _rewrite(path: Path, value: object) -> None:
+    """Write a file again in its sealed form. One that cannot be written now is tried at the next
+    look, and the reason is noted once in the log."""
+    try:
+        _write_json(path, value)
+    except OSError as exc:
+        _note_once(f"A saved Gemini login could not be encrypted on disk yet: {exc.strerror or type(exc).__name__}")
 
 
 def remember_login(email: str, token: dict) -> None:
@@ -294,7 +410,7 @@ def remember_login(email: str, token: dict) -> None:
     if _refresh_of(token) in {_refresh_of(t) for t in login_candidates(record)}:
         return
     record["other_logins"] = [*_other_logins(record), token]
-    _write_json(accounts_dir() / f"{_slug(email)}.json", record)
+    _write_record(accounts_dir() / f"{_slug(email)}.json", record)
 
 
 def note_scope(email: str, refresh_token: str, scope: str) -> None:
@@ -310,7 +426,7 @@ def note_scope(email: str, refresh_token: str, scope: str) -> None:
             login["scope"] = scope
             changed = True
     if changed:
-        _write_json(accounts_dir() / f"{_slug(email)}.json", record)
+        _write_record(accounts_dir() / f"{_slug(email)}.json", record)
 
 
 def adopt_token(email: str, token: dict) -> None:
@@ -326,26 +442,29 @@ def adopt_token(email: str, token: dict) -> None:
     if _refresh_of(old) and _refresh_of(old) != _refresh_of(token):
         others.append({key: value for key, value in old.items() if key in LOGIN_KEYS})
     record["other_logins"] = others
-    _write_json(accounts_dir() / f"{_slug(email)}.json", record)
+    _write_record(accounts_dir() / f"{_slug(email)}.json", record)
 
 
 def load_records() -> list[dict]:
-    """Every known Gemini account as a raw record (same shape parse_account reads)."""
+    """Every known Gemini account as a raw record (same shape parse_account reads). Logins that an
+    older version left as plain text in the files are sealed on the way."""
     dest = accounts_dir()
     dest.mkdir(parents=True, exist_ok=True)
-    _seed_from_tools(dest)
     _merge_active(dest)
+    _seal_login_backup()
     records: dict[str, dict] = {}
     for path in sorted(dest.glob("*.json")):
-        record = _read_json(path)
+        raw = _read_json(path)
+        record = _open_logins(raw)
         email = _record_email(record)
         if email is not None:
+            _seal_plain(path, raw, record)
             records[email] = record
     return list(records.values())
 
 
 def record_for(email: str) -> dict | None:
-    return _read_json(accounts_dir() / f"{_slug(email)}.json")
+    return _read_record(accounts_dir() / f"{_slug(email)}.json")
 
 
 def save_quota(email: str, quota: dict) -> None:
@@ -353,7 +472,7 @@ def save_quota(email: str, quota: dict) -> None:
     record = record_for(email)
     if isinstance(record, dict):
         record["quota"] = {**quota, "last_updated": int(time.time())}
-        _write_json(accounts_dir() / f"{_slug(email)}.json", record)
+        _write_record(accounts_dir() / f"{_slug(email)}.json", record)
 
 
 def add_login(email: str, token: dict, quota: dict) -> None:
@@ -365,7 +484,7 @@ def add_login(email: str, token: dict, quota: dict) -> None:
     removed = removed_emails()
     if email in removed:                     # signing in again is how a removed account comes back
         _set_removed(removed - {email})
-    record = _read_json(path)
+    record = _read_record(path)
     if not isinstance(record, dict):
         record = {"id": email, "email": email, "name": email.split("@")[0], "disabled": False,
                   "banned": False, "validation_blocked": False}
@@ -379,12 +498,12 @@ def add_login(email: str, token: dict, quota: dict) -> None:
     if quota or not had:                     # no limits read this time: the ones it had stay
         kept = {"models": had["models"]} if "models" in had and "models" not in quota else {}
         record["quota"] = {**kept, **quota, "last_updated": int(time.time())}
-    _write_json(path, record)
+    _write_record(path, record)
 
 
 def delete_record(email: str) -> None:
     """Forget an account. Does not sign Antigravity out; it only drops our copy, and remembers the
-    removal so the account is not copied back in from the manager's leftovers or ~/.gemini."""
+    removal so the account is not copied back in from ~/.gemini or from a switch."""
     _set_removed(removed_emails() | {email.strip().lower()})
     (accounts_dir() / f"{_slug(email)}.json").unlink(missing_ok=True)
 

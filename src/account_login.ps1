@@ -32,7 +32,7 @@ Write-Host "  FoX Usage Swap - sign in to $target" -ForegroundColor Cyan
 Write-Host "  The account Claude Code is using now stays signed in." -ForegroundColor Gray
 Write-Host ""
 if (-not $Browser) {
-    Write-Host "  cswap prints a sign-in link below. Open it in a PRIVATE browser window," -ForegroundColor White
+    Write-Host "  A sign-in link is printed below. Open it in a PRIVATE browser window," -ForegroundColor White
     Write-Host "  sign in as $target, then paste the code the page shows back here." -ForegroundColor White
     Write-Host ""
 }

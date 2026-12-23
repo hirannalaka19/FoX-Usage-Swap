@@ -11,10 +11,10 @@ import os
 import re
 import subprocess
 
-from cswap_data import CREATE_NO_WINDOW, CswapError, find_cswap
+from cswap_data import CREATE_NO_WINDOW, TOOL_NAME, CswapError, find_cswap
 
 MIN_VERSION = "1.4.0"                # plan in the JSON, `cswap login`, and cswap follows the real login
-UPGRADE_HINT = "uv tool upgrade claude-swap"
+UPGRADE_HINT = f"uv tool upgrade {TOOL_NAME}"
 VERSION_TIMEOUT_S = 30
 _VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 

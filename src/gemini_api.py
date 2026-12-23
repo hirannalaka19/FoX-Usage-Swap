@@ -1,5 +1,5 @@
-"""Talk to Google's Cloud Code API directly, the way Antigravity does, so Gemini
-quotas work without Antigravity Manager.
+"""Talk to Google's Cloud Code API directly, the way Antigravity does, to read
+Gemini quotas.
 
 Given an account's refresh token we get a fresh access token, then read the
 subscription tier (loadCodeAssist), the 5-hour and weekly windows
@@ -41,7 +41,7 @@ AICODE_SCOPE = "https://www.googleapis.com/auth/aicode"
 USER_AGENT = "antigravity/hub/2.34.0 (aidev_client; os_type=windows; arch=amd64; cl=1026637980)"
 # Antigravity itself talks to the daily host, and usage is counted there. The production host
 # reports different, wrong Gemini numbers for the same account (0% used for one in use), so it is
-# never asked; the daily sandbox is the fallback, as in Antigravity Manager.
+# never asked; the daily sandbox is the fallback.
 API_HOSTS = ("https://daily-cloudcode-pa.googleapis.com", "https://daily-cloudcode-pa.sandbox.googleapis.com")
 HTTP_TIMEOUT_S = 20
 TOKEN_SKEW_S = 300               # refresh a little before the token actually expires

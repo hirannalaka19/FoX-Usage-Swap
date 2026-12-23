@@ -64,8 +64,9 @@ def test_the_login_is_written_in_antigravitys_own_format():
 def test_the_replaced_login_is_backed_up_and_kept_to_switch_back_to():
     store = FakeStore(antigravity_doc())
     login.switch_app("new@example.com", "a", "new-refresh", 3600, store=store, now=NOW)
-    backup = json.loads(login.backup_path().read_text(encoding="utf-8"))
+    backup = json.loads(gemini_store.read_sealed(login.backup_path()))
     assert backup["id_token_email"] == "old@example.com"
+    assert "old-refresh" not in login.backup_path().read_text(encoding="utf-8")      # sealed, not plain text
     kept = gemini_store.record_for("old@example.com")
     assert kept["token"]["refresh_token"] == "old-refresh"           # FoX can switch back to it
 
@@ -105,7 +106,7 @@ def test_writing_the_same_login_again_keeps_the_backup_of_the_account_before_it(
     store = FakeStore(antigravity_doc())
     login.switch_app("new@example.com", "a", "new-refresh", 3600, store=store, now=NOW)
     login.switch_app("new@example.com", "b", "new-refresh", 3600, store=store, now=NOW)      # "Open again"
-    assert json.loads(login.backup_path().read_text(encoding="utf-8"))["id_token_email"] == "old@example.com"
+    assert json.loads(gemini_store.read_sealed(login.backup_path()))["id_token_email"] == "old@example.com"
     assert store.doc()["token"]["access_token"] == "b"
 
 

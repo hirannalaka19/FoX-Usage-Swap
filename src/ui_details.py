@@ -51,7 +51,7 @@ def draw_info_row(canvas: tk.Canvas, ui: t.Ui, *, account: Account, now: datetim
     bw = f.small.measure("Details") + 34 * s
     canvas_button(canvas, ui, (x2 - bw, y, x2, y + 26 * s), tag="details", label="Details",
                   icon=ICON_UP if expanded else ICON_DOWN, fg=t.MUTED, radius=7 * s, font=f.small,
-                  command=on_toggle, tip="Hide details" if expanded else "Plan, history, notes and cswap settings")
+                  command=on_toggle, tip="Hide details" if expanded else "Plan, history, notes and auto-switch settings")
     x = x1
     checked = "never checked" if account.fetched_at is None else f"checked {format_age(account.fetched_at, now)}"
     canvas.create_text(x, cy, text=ICON_CLOCK, anchor="w", fill=t.FAINT, font=f.icon_small)

@@ -178,8 +178,6 @@ def test_the_installed_version_is_read_once_and_nothing_is_updated(make_app):
     assert app.state["reads"] == 1
     assert not hasattr(app, "update_available") and not hasattr(app, "_start_upgrade")
     assert not hasattr(cv, "latest_version") and not hasattr(cv, "start_upgrade")
-    from ui_settings import version_caption
-    assert version_caption(app.settings_state()) == f"1.4.0 installed · update it yourself: {cv.UPGRADE_HINT}"
 
 
 def test_a_too_old_cswap_shows_a_notice_without_a_button(make_app):
@@ -189,22 +187,23 @@ def test_a_too_old_cswap_shows_a_notice_without_a_button(make_app):
     assert not notice.action and cv.UPGRADE_HINT in notice.text
 
 
-def test_settings_row_has_no_cswap_buttons(make_app):
+def test_settings_has_no_row_or_buttons_for_the_account_tool(make_app):
     app = make_app("1.4.0")
     pump(app, lambda: app.cswap_version == "1.4.0")
     app.open_settings(section=UPDATES_SECTION)
     c = app.settings_dialog.canvas
     tags = {tag for i in c.find_all() for tag in c.gettags(i)}
+    shown = " ".join(c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text").lower()
     assert not {"check-cswap", "update-cswap"} & tags
+    assert "cswap" not in shown and "claude-swap" not in shown and "fox usage swap" in shown
     app.settings_dialog.destroy()
 
 
-def test_an_unreadable_version_is_shown_as_unknown(make_app):
+def test_an_unreadable_version_is_not_called_too_old(make_app):
     app = make_app(None)
     pump(app, lambda: app.state["reads"] == 1)
     for _ in range(10):
         app.root.update()
         time.sleep(0.01)
-    from ui_settings import version_caption
-    assert app.cswap_version is None and version_caption(app.settings_state()) == "Version unknown"
-    assert not app.cswap_too_old()
+    assert app.cswap_version is None and not app.cswap_too_old()
+    assert not any("too old" in n.text for n in app._notices())

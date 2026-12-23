@@ -7,6 +7,8 @@ the way Google's redirect would, and the code exchange and quota are fakes.
 import base64
 import json
 import sys
+import threading
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -122,6 +124,31 @@ def test_a_new_sign_in_keeps_a_model_list_google_did_not_send_this_time():
     assert quota["subscription_tier"] == "ultra" and quota["models"] == [{"name": "m"}]
 
 
+def test_a_waiting_sign_in_can_be_dropped_at_once():
+    dropped, opened = threading.Event(), []
+
+    def closed_without_an_answer(url):
+        opened.append(url)
+        dropped.set()                        # the next sign-in starts while this page got no answer
+        return True
+    started = time.monotonic()
+    with pytest.raises(gemini_login.SignInDropped):
+        gemini_login.sign_in(open_browser=closed_without_an_answer, timeout=60, dropped=dropped,
+                             exchange=lambda code, redirect: pytest.fail("there is no code to trade"))
+    assert time.monotonic() - started < 5                      # not after the minute it would have waited
+    redirect = urllib.parse.parse_qs(urllib.parse.urlparse(opened[0]).query)["redirect_uri"][0]
+    with pytest.raises(OSError):                               # its one-time address is closed again
+        urllib.request.urlopen(f"{redirect}?state=late", timeout=2)
+    assert issubclass(gemini_login.SignInDropped, gemini_login.GeminiLoginError)
+
+
+def test_a_sign_in_that_is_not_dropped_still_gets_its_answer():
+    email = gemini_login.sign_in(open_browser=browser_that(lambda state: {"state": state, "code": "c0de"}),
+                                 exchange=lambda code, redirect: signed_in_token(),
+                                 fetch=lambda access, project=None: {}, timeout=5, dropped=threading.Event())
+    assert email == "new@example.com"
+
+
 def test_a_callback_with_the_wrong_state_is_refused():
     with pytest.raises(gemini_login.GeminiLoginError, match="did not match"):
         gemini_login.sign_in(open_browser=browser_that(lambda state: {"state": "forged", "code": "c"}),
@@ -140,9 +167,9 @@ def test_a_sign_in_nobody_finishes_times_out():
 
 
 def test_signing_in_again_makes_the_new_login_the_stored_one():
-    gemini_store.add_login("a@b.com", {"refresh_token": "old"}, {})
-    gemini_store.add_login("A@b.com", {"refresh_token": "new"}, {"subscription_tier": "pro"})
-    record = gemini_store.record_for("a@b.com")
+    gemini_store.add_login("a@example.com", {"refresh_token": "old"}, {})
+    gemini_store.add_login("A@example.com", {"refresh_token": "new"}, {"subscription_tier": "pro"})
+    record = gemini_store.record_for("a@example.com")
     assert record["token"]["refresh_token"] == "new"
     assert [t["refresh_token"] for t in record["other_logins"]] == ["old"]
     assert record["quota"]["subscription_tier"] == "pro"

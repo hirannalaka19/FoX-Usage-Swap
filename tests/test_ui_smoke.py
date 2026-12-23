@@ -21,7 +21,7 @@ from cswap_data import describe_problem, parse_snapshot  # noqa: E402
 from ui_card import AccountCard, CardActions, CardView  # noqa: E402
 from ui_compact import CompactRow  # noqa: E402
 from ui_details import DetailActions  # noqa: E402
-from ui_settings import SECTIONS, SettingsDialog, SettingsState, app_caption, version_caption  # noqa: E402
+from ui_settings import SECTIONS, SettingsDialog, SettingsState, app_caption  # noqa: E402
 from ui_shapes import Shapes  # noqa: E402
 from ui_widgets import (  # noqa: E402
     ConfirmDialog, Field, MenuItem, PopupMenu, Toast, Tooltips, canvas_button, draw_segmented, draw_toggle,
@@ -72,7 +72,7 @@ def actions(calls=None):
     details = DetailActions(toggle_pause=log("pause"), edit_threshold=log("threshold"),
                             edit_priority=log("priority"), edit_note=log("note"),
                             map_folder=log("map"), unmap_folder=log("unmap"))
-    return CardActions(copy=log("copy"), switch=log("switch"), relogin=log("relogin"), rename=log("rename"),
+    return CardActions(switch=log("switch"), relogin=log("relogin"), rename=log("rename"),
                        toggle_details=log("details"), menu=log("menu"), details=details,
                        drag_start=log("drag_start"), drag_move=log("drag_move"), drag_end=log("drag_end"))
 
@@ -247,14 +247,13 @@ def test_settings_dialog_applies_changes(root):
 def test_settings_dialog_draws_every_section_and_runs_actions(root):
     calls = []
     state = SettingsState(cfg.AppSettings(), autostart=False, has_tray=True, accounts=(("a@example.com", "work"),),
-                          models=("Fable",), cswap_version="1.4.0", app_version="1.1.0",
-                          app_latest="1.2.0", app_can_update=True)
+                          models=("Fable",), app_version="1.1.0", app_latest="1.2.0", app_can_update=True)
     dialog = SettingsDialog(root, make_ui(root), lambda: state, lambda key, value: calls.append(key), section=5)
     for index in range(len(SECTIONS)):
         dialog.select(index)
         assert dialog.section == index
     assert app_caption(state) == "1.1.0 installed · 1.2.0 available"
-    assert version_caption(state) == "1.4.0 installed · update it yourself: uv tool upgrade claude-swap"
+    assert [option.key for option in SECTIONS[5][1]] == ["app", "app_updates"]     # nothing about the account tool
     assert app_caption(SettingsState(cfg.AppSettings(), False, True, app_version="1.1.0",
                                      app_busy="Downloading the update… 40%")) == "Downloading the update… 40%"
     dialog._change("backup_accounts", None)

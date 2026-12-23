@@ -1,4 +1,4 @@
-"""Sign a Gemini account in with the browser, the way Antigravity Manager did.
+"""Sign a Gemini account in with the browser.
 
 FoX opens Google's sign-in page in the default browser. Google sends the browser
 back to a one-time address on this PC (http://127.0.0.1:<random port>/oauth-callback)
@@ -7,7 +7,9 @@ login is kept in FoX's Gemini store, like the accounts it already has, and the
 account's quota is read right away. Nothing is switched.
 
 The `state` value checked on the way back makes sure the answer belongs to this
-sign-in. Tokens are never logged or shown.
+sign-in. A sign-in that is still waiting can be dropped (`dropped`), so starting
+another one does not have to wait for it: closing Google's page tells FoX nothing.
+Tokens are never logged or shown.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import http.server
 import json
 import secrets
 import threading
+import time
 import urllib.parse
 import webbrowser
 from collections.abc import Callable
@@ -27,6 +30,7 @@ import gemini_store
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 CALLBACK_PATH = "/oauth-callback"
 LOGIN_TIMEOUT_S = 300            # how long FoX waits for the browser sign-in
+WAIT_STEP_S = 0.2                # how often a waiting sign-in looks whether it was dropped
 SCOPES = (
     "openid",
     "https://www.googleapis.com/auth/cloud-platform",
@@ -43,6 +47,10 @@ DONE_PAGE = ("<!doctype html><meta charset=utf-8><title>FoX Usage Swap</title>"
 
 class GeminiLoginError(Exception):
     """The browser sign-in did not give FoX a usable account; the message says why."""
+
+
+class SignInDropped(GeminiLoginError):
+    """The sign-in was dropped while it waited for Google's answer: another one took its place."""
 
 
 def auth_url(redirect_uri: str, state: str, hint: str | None = None) -> str:
@@ -97,9 +105,10 @@ class _Callback(http.server.BaseHTTPRequestHandler):
         pass                                # the query holds the code: never print it
 
 
-def _wait_for_answer(open_browser: Callable[[str], object], timeout: float,
-                     hint: str | None = None) -> tuple[dict, str, str]:
-    """Open the sign-in page and wait for Google's redirect. Returns (answer, redirect_uri, state)."""
+def _wait_for_answer(open_browser: Callable[[str], object], timeout: float, hint: str | None = None,
+                     dropped: threading.Event | None = None) -> tuple[dict, str, str]:
+    """Open the sign-in page and wait for Google's redirect. Returns (answer, redirect_uri, state).
+    Raises SignInDropped as soon as `dropped` is set."""
     server = http.server.HTTPServer(("127.0.0.1", 0), _Callback)
     server.answer, server.got_answer = {}, threading.Event()  # type: ignore[attr-defined]
     redirect_uri = f"http://127.0.0.1:{server.server_address[1]}{CALLBACK_PATH}"
@@ -109,8 +118,12 @@ def _wait_for_answer(open_browser: Callable[[str], object], timeout: float,
     try:
         if open_browser(auth_url(redirect_uri, state, hint)) is False:
             raise GeminiLoginError("Could not open the browser for the Google sign-in.")
-        if not server.got_answer.wait(timeout):  # type: ignore[attr-defined]
-            raise GeminiLoginError("The Google sign-in was not finished in time. Try again.")
+        deadline = time.monotonic() + timeout
+        while not server.got_answer.wait(WAIT_STEP_S):  # type: ignore[attr-defined]
+            if dropped is not None and dropped.is_set():
+                raise SignInDropped("This Google sign-in was replaced by a newer one.")
+            if time.monotonic() >= deadline:
+                raise GeminiLoginError("The Google sign-in was not finished in time. Try again.")
         return server.answer, redirect_uri, state  # type: ignore[attr-defined]
     finally:
         server.shutdown()
@@ -121,15 +134,17 @@ def sign_in(open_browser: Callable[[str], object] | None = None,
             exchange: Callable[[str, str], dict] | None = None,
             fetch: Callable[..., dict] | None = None,
             save: Callable[[str, dict, dict], None] | None = None,
-            timeout: float = LOGIN_TIMEOUT_S, hint: str | None = None) -> str:
+            timeout: float = LOGIN_TIMEOUT_S, hint: str | None = None,
+            dropped: threading.Event | None = None) -> str:
     """Run the whole browser sign-in; returns the email of the account added. Raises GeminiLoginError.
     `hint`: the email of the account to sign in (Google offers it first; another can still be chosen).
+    `dropped`: set it to give this sign-in up while it waits for the browser (raises SignInDropped).
     The defaults are looked up at call time, so tests can block the real browser and Google."""
     open_browser = open_browser or webbrowser.open
     exchange = exchange or gemini_api.exchange_code
     fetch = fetch or gemini_api.fetch_quota
     save = save or gemini_store.add_login
-    answer, redirect_uri, state = _wait_for_answer(open_browser, timeout, hint)
+    answer, redirect_uri, state = _wait_for_answer(open_browser, timeout, hint, dropped)
     if not secrets.compare_digest(str(answer.get("state", "")), state):
         raise GeminiLoginError("The sign-in answer did not match this sign-in. Try again.")
     if "error" in answer:

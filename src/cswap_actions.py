@@ -158,16 +158,16 @@ def remove_account(number: int) -> SwitchResult:
     try:
         proc = _run_cswap(["remove", str(int(number))], answer=CONFIRM_YES)
     except subprocess.TimeoutExpired:
-        return SwitchResult(ok=False, message="cswap remove took too long.")
+        return SwitchResult(ok=False, message="Removing the account took too long.")
     except (OSError, CswapError) as exc:
         return SwitchResult(ok=False, message=str(exc))
     output = "\n".join((proc.stdout, proc.stderr))
     if proc.returncode == 0 and "Removed" in output:
         return SwitchResult(ok=True, message=f"Removed account #{int(number)}")
     if "Cancelled" in output:
-        return SwitchResult(ok=False, message="cswap cancelled the removal.")
+        return SwitchResult(ok=False, message="The removal was cancelled.")
     lines = [ln.strip() for ln in output.splitlines() if ln.strip()]
-    return SwitchResult(ok=False, message=lines[-1] if lines else "cswap remove failed")
+    return SwitchResult(ok=False, message=lines[-1] if lines else "The account could not be removed")
 
 
 def set_alias(number: int, alias: str | None) -> SwitchResult:
@@ -179,13 +179,13 @@ def set_alias(number: int, alias: str | None) -> SwitchResult:
     except ValueError as exc:
         return SwitchResult(ok=False, message=str(exc))
     except subprocess.TimeoutExpired:
-        return SwitchResult(ok=False, message="cswap alias took too long.")
+        return SwitchResult(ok=False, message="Renaming took too long.")
     except (OSError, CswapError) as exc:
         return SwitchResult(ok=False, message=str(exc))
     if proc.returncode == 0:
         return SwitchResult(ok=True, message=f"Renamed to {normalize_alias(alias)}" if alias else "Alias removed")
     detail = (proc.stderr or proc.stdout).strip().splitlines()
-    return SwitchResult(ok=False, message=detail[-1] if detail else "cswap alias failed")
+    return SwitchResult(ok=False, message=detail[-1] if detail else "The account could not be renamed")
 
 
 def parse_switch_output(stdout: str, returncode: int) -> SwitchResult:
@@ -205,7 +205,7 @@ def switch_account(number: int) -> SwitchResult:
     try:
         proc = _run_cswap(["switch", str(int(number)), "--json"])
     except subprocess.TimeoutExpired:
-        return SwitchResult(ok=False, message="cswap switch took too long.")
+        return SwitchResult(ok=False, message="The switch took too long.")
     except (OSError, CswapError) as exc:
         return SwitchResult(ok=False, message=str(exc))
     result = parse_switch_output(proc.stdout, proc.returncode)

@@ -288,7 +288,7 @@ def test_remove_account_reports_cswap_refusal(monkeypatch):
 
 def test_remove_account_cancelled(monkeypatch):
     fake_run_with_answer(monkeypatch, FakeProc(0, stdout="Cancelled\n"))
-    assert actions.remove_account(3).message == "cswap cancelled the removal."
+    assert actions.remove_account(3).message == "The removal was cancelled."
 
 
 def test_run_cswap_feeds_answer_instead_of_closed_stdin(monkeypatch):

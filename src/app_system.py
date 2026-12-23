@@ -223,7 +223,6 @@ class SystemMixin:
         release = self.app_release
         return SettingsState(settings=self.settings, autostart=autostart, has_tray=self.has_tray,
                              accounts=accounts, models=auto_rule.model_names(self._accounts()),
-                             cswap_version=self.cswap_version,
                              app_version=APP_VERSION, app_latest=release.version if release else None,
                              app_checking=self.app_checking, app_busy=self.app_busy,
                              app_can_update=self.services.app_release is not None)
@@ -439,7 +438,10 @@ class SystemMixin:
             self._save_settings()
 
     def _report(self, message: str, ok: bool) -> None:
-        """Result of an action: a toast, or a notification while the window is hidden."""
+        """Result of an action: a toast, or a notification while the window is hidden. An action
+        with nothing to say (an empty message) shows neither."""
+        if not message:
+            return
         if self._window_visible():
             self.toast.show(message, "ok" if ok else "error")
         elif not self._notify(message):

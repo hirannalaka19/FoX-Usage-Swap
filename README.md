@@ -48,7 +48,8 @@ one has the most room, and moves VSCode or Antigravity to it for you, automatica
     <td width="50%" valign="top">
       <h4>⚡ Switch in one click</h4>
       A button, Ctrl+1 to Ctrl+9, or Ctrl+Alt+B from anywhere in Windows. Open Claude Code chats
-      follow on their next message; Antigravity moves to the Gemini account you pick.
+      move too (Claude Code may ask once which account to use); Antigravity moves to the Gemini
+      account you pick.
     </td>
   </tr>
   <tr>
@@ -73,7 +74,8 @@ one has the most room, and moves VSCode or Antigravity to it for you, automatica
     <td valign="top">
       <h4>🔐 Accounts, safely</h4>
       Sign in to new and expired accounts, back up and restore, map folders to accounts. The app
-      never reads or stores a login itself.
+      never reads or stores a Claude login itself, and the Gemini logins it saves are encrypted by
+      Windows for your Windows account.
     </td>
   </tr>
   <tr>
@@ -170,11 +172,12 @@ The [user guide](docs/guide.md) covers every screen, setting and key.
 The app never reads or stores your Claude logins; it only reads account profiles, never tokens.
 For Claude accounts the only request the app sends is to `api.github.com` for the public release
 list. No account names, emails or usage leave your PC.
-Gemini logins stay on your PC: the app keeps each Gemini account's login token in its own data
-folder only so it can refresh quota and switch, reads fresh quota straight from Google's Cloud
-Code API (the same endpoints Antigravity uses), every minute for the account in use and every 5
-minutes for the others, and never sends tokens or emails anywhere else. See
-[SECURITY.md](SECURITY.md) for how update downloads and notification links are checked.
+Gemini logins stay on your PC: the app keeps each Gemini account's login in its own data folder,
+encrypted by Windows for your Windows account, only so it can refresh quota and switch. It reads
+fresh quota straight from Google's Cloud Code API (the same endpoints Antigravity uses), every
+minute for the account in use and every 5 minutes for the others, and never sends tokens or emails
+anywhere else. See [SECURITY.md](SECURITY.md) for how update downloads and notification links are
+checked.
 
 ## Contributing
 

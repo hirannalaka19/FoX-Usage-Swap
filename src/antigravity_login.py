@@ -6,8 +6,9 @@ with the tokens, `auth_method: consumer`, `unified: true`, the account's email a
 `writer_id`. An open Antigravity follows a changed login from version 2.43 (see
 antigravity_live); an older one may write its own back, so there the caller makes sure
 Antigravity is closed first. FoX keeps a copy of the login it replaces (in its own folder,
-and as a login of that account so it can switch back), reads the entry back to check the
-write, and puts the old login back if the check fails. Tokens are never logged or shown.
+sealed for this Windows account, and as a login of that account so it can switch back),
+reads the entry back to check the write, and puts the old login back if the check fails.
+Tokens are never logged or shown.
 """
 
 from __future__ import annotations
@@ -77,7 +78,7 @@ def windows_store() -> Store:
 
 
 def backup_path() -> Path:
-    return gemini_store.data_dir() / "antigravity-login-backup.json"
+    return gemini_store.login_backup_path()
 
 
 def parse(blob: bytes | None) -> dict | None:
@@ -115,7 +116,7 @@ def current_email(store: Store | None = None) -> str | None:
 
 def _keep_old(blob: bytes, doc: dict | None) -> None:
     """A copy of the login being replaced, and that login kept on its account to switch back to."""
-    gemini_store.write_private(backup_path(), blob.decode("utf-8", errors="replace"))
+    gemini_store.write_sealed(backup_path(), blob.decode("utf-8", errors="replace"))
     if doc is not None:
         gemini_store.remember_login(doc["id_token_email"], doc["token"])
 
