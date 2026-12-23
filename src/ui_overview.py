@@ -104,7 +104,7 @@ class Skeleton(tk.Canvas):
 
     def __init__(self, parent: tk.Misc, ui: t.Ui, width: int) -> None:
         s, shapes = ui.s, ui.shapes
-        height = int(330 * s)
+        height = int(282 * s)
         super().__init__(parent, width=width, height=height, bg=t.BG, highlightthickness=0, bd=0)
         pad, block = 18 * s, t.SURFACE_2
         put(self, 0, 0, shapes.rounded(width, height, 16 * s, t.SURFACE, t.EDGE, s))
@@ -116,7 +116,5 @@ class Skeleton(tk.Canvas):
             put(self, cx - 38 * s, 78 * s, shapes.ring(76 * s, 7 * s, 0, block, block))
             put(self, cx - 28 * s, 168 * s, shapes.rounded(56 * s, 11 * s, 5 * s, block))
             put(self, cx - 38 * s, 186 * s, shapes.rounded(76 * s, 9 * s, 4 * s, block))
-        put(self, pad, 226 * s, shapes.rounded(width - 2 * pad, 40 * s, 10 * s, block))
-        put(self, pad, 274 * s, shapes.rounded(width - 2 * pad, 38 * s, 10 * s, block))
-        self.create_text(width / 2, 245 * s, text="Reading your accounts from cswap…", fill=t.FAINT,
-                         font=ui.fonts.small)
+        put(self, pad, 226 * s, shapes.rounded(width - 2 * pad, 38 * s, 10 * s, block))
+        self.create_text(width / 2, 245 * s, text="Reading your accounts…", fill=t.FAINT, font=ui.fonts.small)

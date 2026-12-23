@@ -18,13 +18,13 @@ import ui_icons as icons
 import ui_theme as t
 from antigravity_data import WATCH_ANY, AgAccount, Host, Model, QuotaGroup, model_left, watched_windows
 from cswap_data import Problem, Window, format_age, format_countdown
-from ui_card import ICON_CHECK, ICON_COPY, ICON_MORE, ICON_SWITCH, ICON_WARN, AccountCard
+from ui_card import ICON_CHECK, ICON_MORE, ICON_SWITCH, ICON_WARN, AccountCard
 from ui_compact import MAX_METERS, ROW_HEIGHT, CompactRow
 from ui_details import ICON_DOWN, ICON_UP
 from ui_logos import draw_avatar
 from ui_plan import badge_width, draw_plan_badge, draw_sparkle
 from ui_shapes import put
-from ui_widgets import ButtonItems, canvas_button, hover_bind
+from ui_widgets import canvas_button, hover_bind
 
 BRAND_LABEL = "GEMINI"
 IN_USE = "IN USE"
@@ -36,6 +36,9 @@ GROUP_ROW_H = 138                 # a row of limits: its captions, small rings a
 # An account whose saved logins all lack the permission Antigravity now asks for (AgAccount.needs_sign_in).
 SIGN_IN_PROBLEM = Problem(title="Needs a new sign-in", detail="Or Antigravity asks for one after a switch",
                           severity="warn", offer_relogin=True, action="Sign in")
+# An account whose saved logins cannot be opened on this Windows account (AgAccount.locked).
+LOCKED_PROBLEM = Problem(title="Sign in again", detail="Its saved login cannot be opened on this PC",
+                         severity="warn", offer_relogin=True, action="Sign in")
 
 
 @dataclass(frozen=True)
@@ -45,7 +48,6 @@ class AgCardView:
     minute: int
     width: int
     hosts: tuple[Host, ...] = ()      # Antigravity programs signed in with this account
-    command: str = ""
     expanded: bool = False
     recommended: bool = False         # the Gemini account with the most room, not in use
     auto_pct: float | None = None     # Gemini auto-switch level, marked on the account in use
@@ -103,7 +105,7 @@ class AntigravityCard(AccountCard):
         y = self._draw_models_row(y) + 10 * s
         if self.view.expanded:
             y = self._draw_models(y) + 10 * s
-        y = self._draw_command(y)
+        y = self._draw_switch_row(y)
         height = int(y + 16 * s)
         self.hover_background(self.w, height, 16 * s, bool(self.view.hosts))
         return height
@@ -255,21 +257,6 @@ class AntigravityCard(AccountCard):
             self.create_text(x2, cy, text=detail, anchor="e", fill=t.MUTED if used < 50 else color, font=f.small)
 
     # ----- switch -----
-    def _draw_command(self, y: float) -> float:
-        s, pad, f = self.s, self.pad, self.f
-        h = 40 * s
-        put(self, pad, y, self.shapes.rounded(self.w - 2 * pad, h, 10 * s, t.BG, t.EDGE, s))
-        right = self.w - pad - 5 * s
-        cw = 34 * s
-        copy = canvas_button(self, self.ui, (right - cw, y + 5 * s, right, y + h - 5 * s), tag="copy",
-                             icon=ICON_COPY, fg=t.BLUE, bg=t.BLUE_SOFT, hover=t.BLUE_HOVER, radius=7 * s,
-                             tip="Copy the email", command=lambda: self._copy(copy))
-        self.create_text(pad + 14 * s, y + h / 2, text="›", anchor="w", fill=t.BRAND, font=f.mono)
-        cmd = t.ellipsize(f.mono, self.view.command, right - cw - pad - 34 * s)
-        self.create_text(pad + 28 * s, y + h / 2, text=cmd, anchor="w", fill=t.TEXT, font=f.mono, tags=("cmd",))
-        self.tag_bind("cmd", "<Double-Button-1>", lambda _e: self._copy(copy))
-        return self._draw_switch_row(y + h + 8 * s)
-
     def _draw_switch_row(self, y: float) -> float:
         s, pad, a, view = self.s, self.pad, self.acct, self.view
         h = 38 * s
@@ -283,12 +270,6 @@ class AntigravityCard(AccountCard):
                           bg=t.BRAND_SOLID, hover=t.BRAND_SOLID_HOVER, radius=10 * s,
                           command=lambda: self.actions.switch(a))
         return y + h
-
-    def _copy(self, items: ButtonItems) -> None:
-        self.actions.copy(self.view.command)
-        if items.icon is not None:
-            self.itemconfigure(items.icon, text=ICON_CHECK, fill=t.GREEN)
-            self.later(1400, lambda: self.itemconfigure(items.icon, text=ICON_COPY, fill=t.BLUE))
 
 
 class AntigravityRow(CompactRow):

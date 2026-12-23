@@ -8,6 +8,8 @@ cswap's `list --json` has neither, so they are read straight from files:
 * cswap settings: sequence.json (priority / threshold / disabled per slot),
   mappings.json (folders mapped with `cswap map`) and settings.json (global
   auto-switch threshold).
+* Whether open chats carry on after a switch: one entry of the `env` block in
+  Claude Code's settings.json. Nothing else of that file is looked at.
 
 Everything here is read-only.
 """
@@ -22,6 +24,10 @@ from pathlib import Path
 from cswap_data import Account, CswapSettings, Profile, Snapshot, parse_time
 
 DEFAULT_THRESHOLD = 90.0
+# Claude Code's own switch: with it, an open chat carries on after the account changed instead of
+# stopping to ask which account to use.
+ACCOUNT_DIALOG_FLAG = "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+TRUE_WORDS = ("1", "true", "yes", "on")
 _cache: dict[Path, tuple[float, object]] = {}
 
 
@@ -66,6 +72,26 @@ def _read_json(path: Path) -> object:
         data = None
     _cache[path] = (mtime, data)
     return data
+
+
+def claude_settings_path(home: Path | None = None) -> Path:
+    """Claude Code's own settings file."""
+    override = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(override) if override else (home or Path.home()) / ".claude") / "settings.json"
+
+
+def _is_on(value: object) -> bool:
+    return isinstance(value, str) and value.strip().lower() in TRUE_WORDS
+
+
+def chats_carry_on(home: Path | None = None) -> bool:
+    """After a switch, open Claude Code chats go on with the new account without asking: Claude
+    Code's switch for that is on, in its settings file or in the environment."""
+    if _is_on(os.environ.get(ACCOUNT_DIALOG_FLAG)):
+        return True
+    data = _read_json(claude_settings_path(home))
+    env = data.get("env") if isinstance(data, dict) else None
+    return isinstance(env, dict) and _is_on(env.get(ACCOUNT_DIALOG_FLAG))
 
 
 def read_oauth_account(path: Path) -> dict | None:
@@ -142,12 +168,12 @@ def format_notices(snapshot: Snapshot, root: Path) -> tuple[str, ...]:
     sequence = _read_json(root / "sequence.json")
     slots = sequence.get("accounts") if isinstance(sequence, dict) else None
     if not isinstance(slots, dict) or not any(str(a.number) in slots for a in snapshot.accounts):
-        notices.append("cswap's settings file has a new layout. Priority, threshold and pause may be wrong.")
+        notices.append("The account settings file has a new layout. Priority, threshold and pause may be wrong.")
     configs = root / "configs"
     saved = [configs / f".claude-config-{a.number}-{a.email}.json" for a in snapshot.accounts]
     present = [p for p in saved if p.exists()]
     if present and not any(read_oauth_account(p) for p in present):
-        notices.append("cswap's saved profiles have a new layout. Role and organization may be missing.")
+        notices.append("The saved profiles have a new layout. Role and organization may be missing.")
     return tuple(notices)
 
 

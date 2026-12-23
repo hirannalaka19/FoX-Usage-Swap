@@ -35,7 +35,26 @@ All notable changes to FoX Usage Swap. The format follows
   of the accounts with room the one with the highest priority is used first. The details row says
   whose level counts: "(this account)" or "(app setting)".
 
+### Security
+- The Gemini logins the app saves, and the copy of the Antigravity login a switch replaces, are now
+  encrypted by Windows for your Windows account (DPAPI). Files from earlier versions are encrypted
+  the first time the app reads them. A copy of the folder cannot be opened on another PC or by
+  another Windows account. If the app's data is brought to another PC, or the Windows password is
+  reset, the accounts stay listed and each card says **Sign in again**.
+- Leftover account files from another tool in your user folder are no longer read.
+
 ### Changed
+- The message after a Claude switch says what an open Claude Code chat will do: follow on its next
+  message when Claude Code's question about the account is turned off, or ask once which account to
+  use. The guide says how to turn that question off.
+- Pressing + again while a Google sign-in is still waiting in your browser starts over at once. A
+  Google page closed without finishing used to block a new sign-in for up to 5 minutes.
+- Cards are shorter: the box with the switch command (Claude cards) or the email (Gemini cards) is
+  gone. **Copy switch command** and **Copy email** are in the card's "..." menu.
+- Problems reading the Claude accounts are said in plain words, and the Updates tab in Settings
+  shows the app only.
+- A build from source no longer packs unrelated Python libraries found on the PC, so it is the size
+  of the release build (about 21 MB).
 - The "Gemini switch signs in" setting (App, IDE, CLI, all) is gone: a switch changes the login
   Antigravity's app and command line share.
 - Sign in with Google also asks for the permission Antigravity's own sign-in asks for since 2.43, and

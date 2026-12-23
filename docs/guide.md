@@ -82,6 +82,13 @@ The settings window and every dialog open on the monitor the main window is on.
 An account whose saved login has expired is not switched to; the app offers to sign in again
 instead.
 
+A Claude Code chat that is already open moves with the switch. By default Claude Code stops such a
+chat once and asks which account to use before it goes on. Claude Code can be told to carry on
+without that question: set `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` to `"1"` under `env` in its
+`settings.json` (in `.claude` in your user folder). Chats started after that follow on their next
+message, and the conversation so far is then sent with the account you switched to. The app's
+message after a switch says which of the two an open chat will do.
+
 ## Auto-switch
 
 When it is on, the app checks the account Claude Code is using every minute, also while it sits in
@@ -155,8 +162,9 @@ Without Antigravity nothing changes.
   that resets, the way Antigravity's own window shows it, and the models that are not part of its
   plan. A model Google reports no number for has none here either.
 - **Switch to this account** signs Antigravity in with that account by rewriting Antigravity's own
-  login (kept in Windows Credential Manager). FoX keeps a copy of the login it replaced on your PC, so
-  it can switch back, and puts the old login back if the change does not hold.
+  login (kept in Windows Credential Manager). FoX keeps a copy of the login it replaced on your PC
+  (encrypted, like every login it saves), so it can switch back, and puts the old login back if the
+  change does not hold.
   - **Antigravity is open** (version 2.43 or newer): it stays open. FoX changes the login and brings
     Antigravity's window to the front; Antigravity sees the new login and reloads its window with that
     account. If FoX does not see that happen, it says so and tells you what to do.
@@ -176,12 +184,17 @@ Without Antigravity nothing changes.
   browser opens Google's page with that account offered first, and the new login replaces the old
   one. Nothing is switched. Switching to such an account asks first: **Sign in first**, or **Switch
   anyway** and sign in inside Antigravity if it asks.
-- The account's email is shown on the card, with a copy button.
+- **Sign in again**: a card says this when the app cannot open the account's saved login. That
+  happens when the app's data was brought over from another PC or Windows account, or the Windows
+  password was reset (see [Where data is kept](#where-data-is-kept)). Press **Sign in** to save a
+  new login. Until then the account is not switched to, and its limits are not refreshed.
+- Hover a card's name for the account's email; **Copy email** is in the "..." menu.
 - **Add**: press + and choose **Gemini account** (or + straight away when the filter is on
   Antigravity), then **Sign in with Google**. Your browser opens Google's sign-in page; choose the
   account and allow access. Google sends the browser back to a one-time address on your PC that only
   the app listens on, and the account appears here with its limits. Nothing is switched. Signing in
-  again to an account you already have refreshes its login.
+  again to an account you already have refreshes its login. If you closed Google's page without
+  finishing, press + again: the sign-in that was still waiting is dropped and a new one starts.
 - **Remove**: the "..." menu on a Gemini card has **Remove account…**, which drops the app's copy
   of the account after you confirm. Antigravity itself is not signed out.
 - If Antigravity is signed in with an account the app has not seen yet, a note says so; add it
@@ -316,8 +329,11 @@ Everything the app stores is in `%APPDATA%\FoXUsageSwap\`:
 | `update\` | A downloaded update, until it is installed |
 
 Gemini accounts are in `%APPDATA%\FoX Usage Swap\gemini\`: each account's email, last limits and Google
-login, and a copy of the Antigravity login the last switch replaced. The logins are not encrypted, so
-never share that folder.
+login, and a copy of the Antigravity login the last switch replaced. The logins are encrypted by
+Windows for your Windows account, so a copy of that folder cannot be opened on another PC or by
+another Windows account; the emails and limits stay readable. A program that runs as you can still
+ask Windows to open the logins, as the app does. Bring the folder to another PC, or reset your
+Windows password, and the accounts are still listed but each card says **Sign in again**.
 
 Role, organization and per-account settings are read from the profile section of each account's
 saved data, never its tokens. The app never reads or stores a Claude login itself.

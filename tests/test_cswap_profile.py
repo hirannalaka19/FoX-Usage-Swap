@@ -2,6 +2,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import cswap_profile as plans  # noqa: E402
@@ -84,6 +86,42 @@ def test_profile_from_oauth_missing():
 
 
 # ---------- cswap settings ----------
+
+def claude_settings(text: str) -> None:
+    path = plans.claude_settings_path()              # a temp file in every test (conftest)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+@pytest.mark.parametrize("value,expected", [("1", True), ("true", True), (" ON ", True), ("0", False),
+                                            ("", False), (1, False), (None, False)])
+def test_open_chats_carry_on_only_with_claude_codes_switch_on(value, expected):
+    claude_settings(json.dumps({"env": {plans.ACCOUNT_DIALOG_FLAG: value, "SOMETHING_ELSE": "1"}, "model": "x"}))
+    assert plans.chats_carry_on() is expected
+
+
+@pytest.mark.parametrize("text", ["{not json", json.dumps({"env": "odd"}), json.dumps(["a list"]), json.dumps({})])
+def test_an_unreadable_claude_settings_file_means_chats_do_not_carry_on(text):
+    claude_settings(text)
+    assert plans.chats_carry_on() is False
+
+
+def test_without_claude_codes_settings_file_chats_do_not_carry_on():
+    assert not plans.claude_settings_path().exists() and plans.chats_carry_on() is False
+
+
+def test_the_switch_for_open_chats_can_come_from_the_environment(monkeypatch):
+    monkeypatch.setenv(plans.ACCOUNT_DIALOG_FLAG, "1")
+    assert plans.chats_carry_on() is True
+
+
+def test_claude_codes_settings_are_looked_for_where_claude_code_keeps_them(real_claude_settings_path, tmp_path,
+                                                                           monkeypatch):
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    assert real_claude_settings_path(tmp_path) == tmp_path / ".claude" / "settings.json"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "elsewhere"))
+    assert real_claude_settings_path(tmp_path) == tmp_path / "elsewhere" / "settings.json"
+
 
 def test_cswap_settings_from_files(tmp_path, monkeypatch):
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)

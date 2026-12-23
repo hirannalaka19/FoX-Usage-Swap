@@ -37,7 +37,7 @@ foreach ($folder in @([Environment]::GetFolderPath('Desktop'), [Environment]::Ge
     $link.TargetPath = $env:FOX_TARGET
     $link.WorkingDirectory = Split-Path $env:FOX_TARGET
     $link.IconLocation = $env:FOX_TARGET
-    $link.Description = 'Claude account limits from cswap'
+    $link.Description = 'Claude and Gemini account limits, and switching between accounts'
     $link.Save()
 }
 """

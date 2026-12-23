@@ -1,10 +1,9 @@
 """Gemini accounts: the Google accounts Antigravity signs in with.
 
-These used to be read through Antigravity Manager's `am` command. They now work
-without it: accounts come from FoX's own store (`gemini_store`), seeded from any
-accounts the manager left behind and from whichever account Antigravity itself
-is signed in with. Fresh quota is read straight from Google's Cloud Code API
-(`gemini_api`), the same endpoints Antigravity uses.
+Accounts come from FoX's own store (`gemini_store`): the ones signed in from the
+app, and whichever account Antigravity itself is signed in with. Fresh quota is
+read straight from Google's Cloud Code API (`gemini_api`), the same endpoints
+Antigravity uses.
 
 An account has a limit per kind of model (Google keeps one for the Gemini models
 and one for the Claude and GPT models), each with a 5-hour and a weekly window.
@@ -12,8 +11,8 @@ Both are kept (`AgAccount.groups`); `watched_windows` gives the windows that cou
 for the limit the user has auto-switch watch.
 
 Tokens live only in the store, so switching and quota refresh work. They are
-never logged, shown or put in an error message. A store record has the shape the
-manager's `am list --json` produced, so every `parse_*` function below reads both.
+never logged, shown or put in an error message. The `parse_*` functions below read
+a store record, or a list of them as JSON text.
 """
 
 from __future__ import annotations
@@ -95,6 +94,7 @@ class AgAccount:
     models: tuple[Model, ...]
     groups: tuple[QuotaGroup, ...] = ()
     needs_sign_in: bool = False   # no login FoX has for it has the permission Antigravity now asks for
+    locked: bool = False          # its saved logins cannot be opened on this Windows account (gemini_store.locked)
     disabled: bool = False
     forbidden: bool = False
     forbidden_reason: str = ""    # Google's reason, put plainly ("" when it gave none)
@@ -127,9 +127,6 @@ class AgAccount:
         if self.disabled:
             return "Disabled"
         return None
-
-    def switch_command(self, target: str) -> str:
-        return self.email
 
 
 @dataclass(frozen=True)
@@ -202,7 +199,7 @@ def recommend(state: AgState, now: datetime, watch: str = WATCH_ANY) -> AgAccoun
     pool: list[tuple[float, AgAccount]] = []
     for acct in state.accounts:
         room = room_left(acct, now, watch)
-        if not acct.active and not acct.blocked and room is not None and room > 0.0:
+        if not acct.active and not acct.blocked and not acct.locked and room is not None and room > 0.0:
             pool.append((room, acct))
     return prefer_ready(pool)
 
@@ -333,6 +330,7 @@ def parse_account(raw: object) -> AgAccount | None:
         models=parse_models(quota.get("models")),
         groups=parse_groups(quota.get("quota_groups")),
         needs_sign_in=_needs_sign_in(raw),
+        locked=gemini_store.locked(raw),
         disabled=raw.get("disabled") is True or raw.get("banned") is True,
         forbidden=quota.get("is_forbidden") is True or raw.get("validation_blocked") is True,
         forbidden_reason=quota.get("forbidden_reason") if isinstance(quota.get("forbidden_reason"), str) else "",

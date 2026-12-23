@@ -29,11 +29,11 @@ import ui_theme as t
 import view
 from antigravity_data import AgAccount, AgState
 from cswap_actions import SwitchResult
-from cswap_data import recommend
+from cswap_data import Problem, recommend
 from error_log import log_exception
 from app_actions import ICON_DELETE, ICON_KEY, ICON_MAIL, ICON_SWITCH
 from app_list import ICON_ADD
-from ui_ag_card import SIGN_IN_PROBLEM, AgCardView, AntigravityCard, AntigravityRow, uses
+from ui_ag_card import LOCKED_PROBLEM, SIGN_IN_PROBLEM, AgCardView, AntigravityCard, AntigravityRow, uses
 from ui_card import CardActions
 from ui_details import DetailActions
 from ui_now import CARD_H, draw_now_card
@@ -78,6 +78,16 @@ def switched_note(target: str, acct: AgAccount, sign_in: bool = False) -> str:
     return f"Antigravity now uses {acct.name}" if target == "app" else f"Antigravity CLI now uses {acct.name}"
 
 
+def card_problem(acct: AgAccount) -> Problem | None:
+    """What a card says about the account's saved login, with a button to sign in again."""
+    if acct.blocked:
+        return None                    # the card says why it cannot be used at all
+    if acct.locked:
+        return LOCKED_PROBLEM          # also on the one in use: FoX cannot read its limits either
+    # Said on the accounts a switch can go to: the one in use is signed in already.
+    return SIGN_IN_PROBLEM if acct.needs_sign_in and not acct.active else None
+
+
 def manual_note(decision: ag_auto.AgDecision, live: bool) -> str:
     """What the notification says when a switch is the user's click: why, where to, and what to expect."""
     target = decision.target
@@ -95,7 +105,11 @@ class AntigravityMixin:
     ag_message: tk.Canvas | None = None
     ag_loading = False
     ag_switching = False
-    ag_signing_in = False
+    ag_sign_in: threading.Event | None = None      # the Google sign-in waiting in the browser; set() drops it
+
+    @property
+    def ag_signing_in(self) -> bool:
+        return self.ag_sign_in is not None
     last_ag_switch_at: datetime | None = None
 
     # ----- loading -----
@@ -192,19 +206,17 @@ class AntigravityMixin:
         return AgCardView(
             account=acct, minute=int(now.timestamp() // 60), width=self.card_w,
             hosts=state.hosts_of(acct) if state else (),
-            command=acct.email,
             expanded=self.settings.is_expanded(acct.key) and not self.settings.compact,
             recommended=state is not None and ag.recommend(state, now, watch) is acct,
             auto_pct=float(self.settings.ag_auto_switch_pct) if self.settings.ag_auto_switch and in_use_now else None,
             watch=watch,
-            # Said on the accounts a switch can go to: the one in use is signed in already.
-            problem=SIGN_IN_PROBLEM if acct.needs_sign_in and not acct.blocked and not acct.active else None,
+            problem=card_problem(acct),
         )
 
     def _ag_actions(self) -> CardActions:
         details = DetailActions(toggle_pause=_noop, edit_threshold=_noop, edit_priority=_noop, edit_note=_noop,
                                 map_folder=_noop, unmap_folder=_noop)
-        return CardActions(copy=self._copy, switch=self._ask_ag_switch, relogin=self._ask_sign_in_again,
+        return CardActions(switch=self._ask_ag_switch, relogin=self._ask_sign_in_again,
                            rename=_noop, toggle_details=self._toggle_ag_details, menu=self._open_ag_menu,
                            details=details, drag_start=_noop, drag_move=_noop, drag_end=_noop)
 
@@ -370,6 +382,9 @@ class AntigravityMixin:
         if self.ag_switching:
             self.toast.show("A Gemini switch is already in progress", "info")
             return
+        if acct.locked:
+            self._ask_sign_in_again(acct)
+            return
         if acct.needs_sign_in and not anyway:
             self._ask_sign_in_first(acct)
             return
@@ -382,22 +397,26 @@ class AntigravityMixin:
         self.toast.show(f"Switching Antigravity to {acct.name}…", "info")
         self._ag_switch_now(acct, live=live)
 
+    def _starts_over(self) -> str:
+        """Said in a sign-in dialog while an earlier sign-in still waits in the browser."""
+        return (" The Google sign-in that is still waiting in your browser is dropped."
+                if self.ag_signing_in else "")
+
     def _ask_sign_in_first(self, acct: AgAccount) -> None:
         """Before a switch to an account whose saved logins lack the permission Antigravity now asks for."""
         body = (f"Antigravity now asks for a permission that FoX's saved login for {acct.email} does not have. "
                 "Sign in to it once more here and it switches without a question from then on. If you switch "
-                "anyway, Antigravity may sign the account out and ask you to sign in there.")
+                f"anyway, Antigravity may sign the account out and ask you to sign in there.{self._starts_over()}")
         self._dialog(title=f"{acct.name} needs a new sign-in", body=body, confirm="Sign in first",
                      on_confirm=lambda _v: self._sign_in_gemini(acct.email),
                      other=("Switch anyway", lambda: self._ask_ag_switch(acct, anyway=True)))
 
     def _ask_sign_in_again(self, acct: AgAccount) -> None:
         """Renew FoX's saved login for an account with the browser sign-in. Nothing is switched."""
-        if self.ag_signing_in:
-            self.toast.show("A Google sign-in is already open in your browser", "info")
-            return
-        body = (f"Your browser opens Google's sign-in page for {acct.email}. Allow access and FoX keeps the "
-                "new login for this account. Nothing is switched.")
+        why = ("FoX's saved login for this account cannot be opened on this Windows account, so FoX cannot "
+               "switch to it or read its limits. " if acct.locked else "")
+        body = (f"{why}Your browser opens Google's sign-in page for {acct.email}. Allow access and FoX keeps the "
+                f"new login for this account. Nothing is switched.{self._starts_over()}")
         self._dialog(title=f"Sign in to {acct.name} again", body=body, confirm="Sign in with Google",
                      on_confirm=lambda _v: self._sign_in_gemini(acct.email))
 
@@ -492,11 +511,9 @@ class AntigravityMixin:
 
     def _ask_add_gemini(self) -> None:
         """Add a Gemini account by signing it in with the browser (see gemini_login)."""
-        if self.ag_signing_in:
-            self.toast.show("A Google sign-in is already open in your browser", "info")
-            return
         body = ("Your browser opens Google's sign-in page. Choose or sign in to the Google account you "
-                "use for Gemini and allow access. FoX adds it here with its limits. Nothing is switched.")
+                "use for Gemini and allow access. FoX adds it here with its limits. Nothing is switched."
+                f"{self._starts_over()}")
         self._dialog(title="Add a Gemini account", body=body, confirm="Sign in with Google",
                      on_confirm=lambda _v: self._sign_in_gemini(),
                      other=("Open Antigravity", lambda: self._start_login(
@@ -504,22 +521,27 @@ class AntigravityMixin:
 
     def _sign_in_gemini(self, again: str | None = None) -> None:
         """Browser sign-in in a worker thread; the result comes back as a toast and a refresh.
-        `again`: the email of an account FoX has, whose login is being renewed."""
-        if self.ag_signing_in:               # one at a time: each waits for its own answer from Google
-            self.toast.show("A Google sign-in is already open in your browser", "info")
-            return
+        `again`: the email of an account FoX has, whose login is being renewed.
+
+        One sign-in waits at a time. Closing Google's page tells FoX nothing, so a sign-in that is
+        still waiting is dropped when the next one starts, instead of blocking it until it times out."""
+        if self.ag_sign_in is not None:
+            self.ag_sign_in.set()
+        dropped = self.ag_sign_in = threading.Event()
         known = self.antigravity.by_email(again) if again and self.antigravity else None
         name = known.name if known is not None else again
-        self.ag_signing_in = True
         self.toast.show("Finish the Google sign-in in your browser", "info")
 
         def work() -> SwitchResult:
             try:
-                email = gemini_login.sign_in(hint=again)
+                email = gemini_login.sign_in(hint=again, dropped=dropped)
+            except gemini_login.SignInDropped:
+                return SwitchResult(True, "")            # a newer sign-in took its place: nothing to say
             except gemini_login.GeminiLoginError as exc:
                 return SwitchResult(False, str(exc))
             finally:
-                self.ag_signing_in = False
+                if self.ag_sign_in is dropped:
+                    self.ag_sign_in = None
             if again is None:
                 return SwitchResult(True, f"Added {email}")
             if email.lower() != again.lower():           # another account was chosen on Google's page

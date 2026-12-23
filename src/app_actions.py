@@ -15,6 +15,7 @@ from pathlib import Path
 from tkinter import filedialog
 
 import app_settings as cfg
+import cswap_profile
 import cswap_tools as tools
 import ui_theme as t
 import view
@@ -23,7 +24,7 @@ from cswap_actions import (
 )
 from antigravity_data import AmError
 from cswap_data import Account, CswapError, recommend
-from cswap_version import MIN_VERSION
+from cswap_version import MIN_VERSION, TOOL_NAME, UPGRADE_HINT
 from error_log import log_exception
 from ui_widgets import ConfirmDialog, Field, MenuItem, PopupMenu
 
@@ -38,7 +39,7 @@ ICON_NOTE = ""
 ICON_TERMINAL = ""
 ICON_STAR = ""
 LOGIN_ATTENTION_DAYS = 7
-BACKUP_NAME = "cswap-accounts-backup.json"
+BACKUP_NAME = "claude-accounts-backup.json"
 HISTORY_NAME = "fox-usage-swap-history.csv"
 
 
@@ -53,6 +54,12 @@ def pick_save_file(parent, title: str, name: str, kind: tuple[str, str]) -> str:
 
 def pick_open_file(parent, title: str, kind: tuple[str, str]) -> str:
     return filedialog.askopenfilename(parent=parent, title=title, filetypes=[kind]) or ""
+
+
+def chats_note(carry_on: bool) -> str:
+    """What an open Claude Code chat does after a switch. Claude Code stops it once to ask which
+    account to use, unless its own switch for that is off (cswap_profile.chats_carry_on)."""
+    return "open chats follow on their next message" if carry_on else "an open chat asks once which account to use"
 
 
 class ActionsMixin:
@@ -114,7 +121,7 @@ class ActionsMixin:
             self.toast.show(f"Claude Code is already using {acct.name}", "info")
         elif acct.needs_relogin:
             self._dialog(title=f"Re-login {acct.name} first",
-                         body=(f"cswap's saved login for {acct.name} has expired. Switching to it now would "
+                         body=(f"The saved login for {acct.name} has expired. Switching to it now would "
                                "sign Claude Code out. Sign in to it again instead?"),
                          confirm="Re-login", on_confirm=lambda _v: self._ask_relogin(acct))
         else:
@@ -124,7 +131,7 @@ class ActionsMixin:
         self.switching = True
         self.last_switch_at = datetime.now(timezone.utc)
         self.expected_active = acct.number
-        done = success or f"Now using {acct.name} · open chats follow on their next message"
+        done = success or f"Now using {acct.name} · {chats_note(cswap_profile.chats_carry_on())}"
 
         def work() -> SwitchResult:
             result = switch_account(acct.number)
@@ -169,7 +176,8 @@ class ActionsMixin:
 
     def _sign_in_supported(self) -> bool:
         if self.cswap_too_old():
-            self.toast.show(f"Sign-in needs cswap {MIN_VERSION} or newer. Update cswap first.", "error")
+            self.toast.show(f"Sign-in needs {TOOL_NAME} {MIN_VERSION} or newer. Update it with: {UPGRADE_HINT}",
+                            "error")
             return False
         return True
 
@@ -180,7 +188,7 @@ class ActionsMixin:
     def _ask_relogin(self, acct: Account) -> None:
         if self._login_busy() or not self._sign_in_supported():
             return
-        body = f"{self._sign_in_steps()} Sign in as {acct.email}; cswap saves the new login for {acct.name}.{self.STAYS}"
+        body = f"{self._sign_in_steps()} Sign in as {acct.email}; the new login is saved for {acct.name}.{self.STAYS}"
         self._dialog(title=f"Re-login {acct.name}?", body=body, confirm="Start re-login",
                      on_confirm=lambda _v: self._start_login(self._relogin_starter(acct)))
 
@@ -271,7 +279,7 @@ class ActionsMixin:
         field = Field(label="Alias", initial=acct.alias or "", hint="Leave empty to remove the alias",
                       validate=lambda v: self._alias_error(v, acct))
         self._dialog(title=f"Rename {acct.name}",
-                     body=f"The alias is the short name cswap uses for {acct.email}.",
+                     body=f"The alias is the short name shown for {acct.email}.",
                      confirm="Save", field=field, on_confirm=lambda v: self._rename(acct, v))
 
     def _rename(self, acct: Account, value: str) -> None:
@@ -295,11 +303,11 @@ class ActionsMixin:
 
     # ----- remove -----
     def _ask_remove(self, acct: Account) -> None:
-        body = (f"cswap forgets {acct.email}: its saved login, alias and settings are deleted. "
+        body = (f"{acct.email} is forgotten here: its saved login, alias and settings are deleted. "
                 "Your Claude account itself is not touched. To use it here again, add it with + and sign in.")
         if acct.active:
             body += (" This is the account Claude Code is using right now. Claude Code stays signed in to it, "
-                     "but cswap will no longer switch back to it.")
+                     "but the app can no longer switch back to it.")
         self._dialog(title=f"Remove {acct.name}?", body=body, confirm="Remove account", danger=True,
                      on_confirm=lambda _v: self._remove(acct))
 
@@ -370,7 +378,7 @@ class ActionsMixin:
 
     # ----- backup / restore / history export -----
     def _ask_backup(self) -> None:
-        body = ("cswap writes every account's login into one file. Anyone who gets that file can use your "
+        body = ("Every account's login is written into one file. Anyone who gets that file can use your "
                 "Claude accounts, so keep it somewhere private and never share or upload it.")
         self._dialog(title="Back up all accounts?", body=body, confirm="Choose where to save",
                      on_confirm=lambda _v: self._backup())
@@ -384,7 +392,7 @@ class ActionsMixin:
         path = pick_open_file(self.root, "Choose an account backup", ("Backup file", "*.json"))
         if not path:
             return
-        body = (f"cswap adds the accounts from {Path(path).name}. Accounts you already have stay as they are. "
+        body = (f"The accounts from {Path(path).name} are added. Accounts you already have stay as they are. "
                 "Only restore a backup you made yourself.")
         self._dialog(title="Restore accounts from this backup?", body=body, confirm="Restore",
                      on_confirm=lambda _v: self._background("restore", lambda: tools.import_accounts(path)))

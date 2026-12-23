@@ -159,6 +159,19 @@ def test_a_card_shows_both_limits_with_their_names(make_app, tmp_path, monkeypat
     assert all(pct in shown for pct in ("10%", "40%", "80%", "0%")) and not app.errors
 
 
+def test_no_card_has_a_command_box_or_names_the_account_tool(make_app, tmp_path, monkeypatch):
+    app = limits_app(make_app, tmp_path, monkeypatch, grouped("design"), grouped("alpha"))
+    assert len(app.rows) > 2                                   # Claude cards and Gemini cards
+    for key, card in app.rows.items():
+        tags = {tag for item in card.find_all() for tag in card.gettags(item)}
+        shown = " ".join(texts_of(card)).lower()
+        assert not {"copy", "cmd"} & tags, key
+        assert "cswap" not in shown and "claude-swap" not in shown, key
+    assert "switch" in {tag for item in app.rows["ag:alpha@example.com"].find_all()
+                        for tag in app.rows["ag:alpha@example.com"].gettags(item)}
+    assert not app.errors
+
+
 def test_a_card_with_one_limit_keeps_the_two_big_rings(make_app, tmp_path, monkeypatch):
     app = limits_app(make_app, tmp_path, monkeypatch, raw_account("design"))
     shown = texts_of(app.rows[DESIGN])
@@ -266,7 +279,8 @@ def test_the_account_in_use_is_not_asked_to_sign_in(make_app, tmp_path, monkeypa
 def test_sign_in_on_the_card_renews_that_accounts_login(make_app, tmp_path, monkeypatch):
     import gemini_login
     hints = []
-    monkeypatch.setattr(gemini_login, "sign_in", lambda hint=None: hints.append(hint) or "research@example.com")
+    monkeypatch.setattr(gemini_login, "sign_in",
+                        lambda hint=None, dropped=None: hints.append(hint) or "research@example.com")
     app = limits_app(make_app, tmp_path, monkeypatch, raw_account("design"), with_logins("research", BASIC))
     app._ag_actions().relogin(app.antigravity.by_email("research@example.com"))       # the card's "Sign in"
     (dialog,) = base.dialogs(app)
@@ -278,7 +292,7 @@ def test_sign_in_on_the_card_renews_that_accounts_login(make_app, tmp_path, monk
 
 def test_a_sign_in_with_another_account_says_which_one_it_was(make_app, tmp_path, monkeypatch):
     import gemini_login
-    monkeypatch.setattr(gemini_login, "sign_in", lambda hint=None: "other@example.com")
+    monkeypatch.setattr(gemini_login, "sign_in", lambda hint=None, dropped=None: "other@example.com")
     app = limits_app(make_app, tmp_path, monkeypatch, raw_account("design"), with_logins("research", BASIC))
     app._sign_in_gemini("research@example.com")
     agt.base_pump(app, lambda: "still needs its own sign-in" in base.toast_text(app))
@@ -296,7 +310,7 @@ def test_the_card_menu_offers_to_sign_in_again(make_app, tmp_path, monkeypatch):
 def test_a_switch_to_an_account_that_needs_a_sign_in_asks_first(make_app, tmp_path, monkeypatch):
     import gemini_login
     hints = []
-    monkeypatch.setattr(gemini_login, "sign_in", lambda hint=None: hints.append(hint) or hint)
+    monkeypatch.setattr(gemini_login, "sign_in", lambda hint=None, dropped=None: hints.append(hint) or hint)
     app = limits_app(make_app, tmp_path, monkeypatch, raw_account("design"), with_logins("research", BASIC))
     app._ask_ag_switch(app.antigravity.by_email("research@example.com"))
     (dialog,) = base.dialogs(app)

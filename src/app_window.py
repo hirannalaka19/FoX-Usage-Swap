@@ -38,7 +38,7 @@ from app_system import SystemMixin
 from app_updates import UpdatesMixin
 from cswap_data import Account, CswapError, Snapshot, describe_problem, load_snapshot, recommend
 from cswap_profile import enrich
-from cswap_version import MIN_VERSION, UPGRADE_HINT
+from cswap_version import MIN_VERSION, TOOL_NAME, UPGRADE_HINT
 from history import GRAPH_DAYS, History
 from resources import resource_path
 from self_update import Release
@@ -343,8 +343,8 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
             notices.append(Notice("warn", f"{len(attention)} logins need attention soon.",
                                   "Re-login all", self._ask_relogin_all))
         if self.cswap_too_old():
-            notices.append(Notice("warn", f"cswap {self.cswap_version} is too old for this app (needs {MIN_VERSION}+). "
-                                          f"Update it with: {UPGRADE_HINT}"))
+            notices.append(Notice("warn", f"{TOOL_NAME} {self.cswap_version} on this PC is too old for this app "
+                                          f"(needs {MIN_VERSION}+). Update it with: {UPGRADE_HINT}"))
         if self.app_update_available():
             notices.append(Notice("info", self.app_busy or f"{t.APP_NAME} {self.app_release.version} is available.",
                                   None if self.app_busy else "Update", self._ask_update_app))
@@ -419,7 +419,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
             self.refresh_job = None
         self.loading = True
         self.refresh_pending = False
-        self._start_antigravity_load()      # its own thread: a slow `am` never holds up the Claude list
+        self._start_antigravity_load()      # its own thread: a slow Google check never holds up the Claude list
         self.status = "Refreshing…" if self.snapshot else "Loading…"
         self._draw_header()
         if self.snapshot is None:
@@ -547,7 +547,7 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
                                 edit_priority=self._ask_priority, edit_note=self._ask_note,
                                 map_folder=self._ask_map_folder, unmap_folder=self._unmap_folder)
         return CardActions(
-            copy=self._copy, switch=self._ask_switch, relogin=self._ask_relogin, rename=self._ask_rename,
+            switch=self._ask_switch, relogin=self._ask_relogin, rename=self._ask_rename,
             toggle_details=self._toggle_details, menu=self._open_menu, details=details,
             drag_start=self._drag_start, drag_move=self._drag_move, drag_end=self._drag_end,
         )
@@ -582,13 +582,13 @@ class FoxUsageSwapApp(ListMixin, ActionsMixin, SystemMixin, SurfacesMixin, Updat
         self._update_surfaces()
 
     def _render_error(self, message: str) -> None:
-        self.status = "Could not read cswap"
+        self.status = "Could not read the accounts"
         self._draw_header()
         if self.snapshot is None:
             for child in self.inner.grid_slaves():
                 child.grid_forget()
             self.layout_key = None
-            self._draw_message("cswap did not respond", message)
+            self._draw_message("The accounts could not be read", message)
             self.message.grid(row=0, column=0, pady=(0, self.gap))
         else:
             self.toast.show(message, "error")

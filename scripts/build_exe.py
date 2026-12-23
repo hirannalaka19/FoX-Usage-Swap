@@ -31,6 +31,10 @@ DATA_FILES = (ASSETS / "logo.png", ASSETS / "logo.ico", ASSETS / "claude.png", A
               SRC / "account_login.ps1", SRC / "app_update.ps1")
 DATA_FOLDERS = (ASSETS / "fonts",)
 HIDDEN_IMPORTS = ("pystray._win32", "PIL._tkinter_finder")
+# Optional helpers of the libraries the app uses, bundled only when they happen to be installed on the
+# PC that builds (numpy alone adds 10 MB). The app never imports them, so they are left out and the
+# .exe is the same size wherever it is built.
+EXCLUDED_MODULES = ("numpy", "yaml", "charset_normalizer")
 
 
 def log(message: str) -> None:
@@ -49,6 +53,8 @@ def build_command() -> list[str]:
         cmd += ["--add-data", f"{path};{path.name}"]
     for module in HIDDEN_IMPORTS:
         cmd += ["--hidden-import", module]
+    for module in EXCLUDED_MODULES:
+        cmd += ["--exclude-module", module]
     return [*cmd, str(SRC / "FoXUsageSwap.pyw")]
 
 

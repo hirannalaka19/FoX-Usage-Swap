@@ -138,6 +138,12 @@ class Snapshot:
     notices: tuple[str, ...] = ()          # format / compatibility warnings
 
 
+# The tool's name is said only where you have to act on it: it is missing, or too old.
+TOOL_NAME = "claude-swap"
+MISSING_TOOL = (f"FoX reads and switches Claude accounts with the {TOOL_NAME} tool, and it is not installed. "
+                f"Install it with: uv tool install {TOOL_NAME}")
+
+
 def find_cswap() -> str:
     found = shutil.which("cswap")
     if found:
@@ -145,7 +151,7 @@ def find_cswap() -> str:
     fallback = Path.home() / ".local" / "bin" / "cswap.exe"
     if fallback.exists():
         return str(fallback)
-    raise CswapError("cswap was not found on PATH or in ~/.local/bin.")
+    raise CswapError(MISSING_TOOL)
 
 
 def run_cswap_list() -> str:
@@ -162,12 +168,12 @@ def run_cswap_list() -> str:
             creationflags=flags,
         )
     except subprocess.TimeoutExpired as exc:
-        raise CswapError("cswap took too long to respond.") from exc
+        raise CswapError("Reading the accounts took too long.") from exc
     except OSError as exc:
-        raise CswapError(f"Could not start cswap: {exc}") from exc
+        raise CswapError(f"Could not start the account tool: {exc}") from exc
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip().splitlines()
-        raise CswapError(detail[-1] if detail else f"cswap exited with code {proc.returncode}.")
+        raise CswapError(detail[-1] if detail else f"The account tool stopped with code {proc.returncode}.")
     return proc.stdout
 
 
@@ -179,18 +185,18 @@ def parse_snapshot(raw: str, now: datetime | None = None) -> Snapshot:
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
-        raise CswapError("cswap returned output that is not JSON.") from exc
+        raise CswapError("The account list came back in a form the app cannot read.") from exc
     if not isinstance(data, dict) or not isinstance(data.get("accounts"), list):
-        raise CswapError("cswap JSON has no accounts list.")
+        raise CswapError("The account list is missing from what the account tool returned.")
     accounts = tuple(
         acct for acct in (parse_account(a) for a in data["accounts"]) if acct is not None
     )
     notices: tuple[str, ...] = ()
     schema = data.get("schemaVersion")
     if schema is not None and schema not in SUPPORTED_SCHEMAS:
-        notices = (f"cswap changed its data format (version {schema}). Some details may be missing.",)
+        notices = (f"The account data has a newer format (version {schema}). Some details may be missing.",)
     elif len(accounts) < len(data["accounts"]):
-        notices = ("Some accounts from cswap could not be read.",)
+        notices = ("Some accounts could not be read.",)
     return Snapshot(accounts=accounts, taken_at=now or datetime.now(timezone.utc), notices=notices)
 
 
