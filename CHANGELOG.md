@@ -6,6 +6,8 @@ All notable changes to FoX Usage Swap. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
 ### Added
 - **Switch to this account** now switches the Antigravity app itself, by rewriting Antigravity's
   login in Windows Credential Manager and checking it. Antigravity can stay open (version 2.43 or
@@ -203,10 +205,11 @@ All notable changes to FoX Usage Swap. The format follows
 - First version: every account's 5-hour, 7-day and model limits, switching, auto-switch, tray icon,
   re-login and removing accounts.
 
-[Unreleased]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.3.2...HEAD
+[Unreleased]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/hirannalaka19/FoX-Usage-Swap/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/hirannalaka19/FoX-Usage-Swap/releases/tag/v1.1.0
-[1.0.0]: https://github.com/hirannalaka19/FoX-Usage-Swap/commit/33d937f
+[1.0.0]: https://github.com/hirannalaka19/FoX-Usage-Swap/commit/4338ad8
