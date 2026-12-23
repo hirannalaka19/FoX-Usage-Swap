@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))      # release.py, build_exe.py
 
 import app_settings as cfg  # noqa: E402
+import gemini_store  # noqa: E402
 import history as hist  # noqa: E402
 import installer  # noqa: E402
 import self_update as su  # noqa: E402
@@ -23,6 +24,7 @@ from version import APP_VERSION, GITHUB_REPO, RELEASE_ASSET  # noqa: E402
 ASSET = "FoXUsageSwap.exe"
 PAYLOAD = b"x" * su.MIN_BYTES
 SHA = hashlib.sha256(PAYLOAD).hexdigest()
+REAL_GEMINI_DIR = gemini_store.data_dir            # conftest points it at a temp folder for the tests
 URL = "https://github.com/example/app/releases/download/v1.2.0/FoXUsageSwap.exe"
 
 
@@ -319,6 +321,13 @@ def test_only_the_installed_copy_takes_over_the_registration(user_folders, monke
     assert not installer.should_register_shell(Path("C:/Python/pythonw.exe"), frozen=False)
     monkeypatch.setattr(installer, "shell_registered", lambda: False)
     assert installer.should_register_shell(download, frozen=True)            # nothing there yet: fill it in
+
+
+def test_a_full_uninstall_also_removes_the_saved_gemini_logins(monkeypatch, tmp_path):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    folders = installer.data_folders()
+    assert tmp_path / "FoXUsageSwap" in folders                                   # settings and history
+    assert any(REAL_GEMINI_DIR().is_relative_to(folder) for folder in folders)    # Gemini accounts and logins
 
 
 def test_uninstall_cleanup_gets_folders_as_data(tmp_path):

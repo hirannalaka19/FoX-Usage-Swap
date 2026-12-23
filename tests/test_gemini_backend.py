@@ -91,7 +91,7 @@ def test_refresh_quota_passes_the_logins_project():
     import antigravity_data as ag
     seen = []
     ag.refresh_quota({"email": "a@b.com"}, candidates=lambda r: [{"refresh_token": "r", "project_id": "p-1"}],
-                     adopt=lambda e, t: None, refresh_token=lambda token: ("access", 3600),
+                     adopt=lambda e, t: None, refresh_token=lambda token: gemini_api.Renewed("access", 3600),
                      fetch=lambda access, project=None: seen.append((access, project)) or {})
     assert seen == [("access", "p-1")]
 
@@ -136,9 +136,11 @@ def test_a_403_marks_the_account_forbidden():
 
 
 def test_refresh_access_token_reads_the_new_token():
-    resp = gemini_api.Response(200, json.dumps({"access_token": "new", "expires_in": 1800}))
-    access, expires = gemini_api.refresh_access_token("refresh", poster_form=lambda: resp)
-    assert access == "new" and expires == 1800
+    resp = gemini_api.Response(200, json.dumps({"access_token": "new", "expires_in": 1800, "scope": "openid email"}))
+    renewed = gemini_api.refresh_access_token("refresh", poster_form=lambda: resp)
+    assert renewed == gemini_api.Renewed("new", 1800, "openid email")
+    bare = gemini_api.Response(200, json.dumps({"access_token": "new", "scope": ["odd"]}))
+    assert gemini_api.refresh_access_token("refresh", poster_form=lambda: bare) == gemini_api.Renewed("new", 3600, "")
 
 
 def test_a_refused_refresh_raises_without_the_token():
@@ -260,7 +262,7 @@ def test_refresh_quota_falls_back_to_a_login_that_works_and_keeps_it():
         asked.append(token)
         if token != "good":
             raise gemini_api.GeminiApiError("Google would not refresh this login (invalid_grant).")
-        return "access-good", 3600
+        return gemini_api.Renewed("access-good", 3600)
 
     record = {"email": "a@b.com", "token": {"refresh_token": "dead"}}
     quota = ag.refresh_quota(record, candidates=lambda r: [{"refresh_token": "dead"}, {"refresh_token": "good"}],
@@ -275,7 +277,7 @@ def test_refresh_quota_does_not_adopt_the_login_it_already_has():
     adopted = []
     quota = ag.refresh_quota({"email": "a@b.com", "token": {"refresh_token": "ok"}},
                              candidates=lambda r: [{"refresh_token": "ok"}], adopt=lambda e, t: adopted.append(e),
-                             refresh_token=lambda token: ("access", 3600), fetch=lambda access, project=None: {"ok": True})
+                             refresh_token=lambda token: gemini_api.Renewed("access", 3600), fetch=lambda access, project=None: {"ok": True})
     assert quota == {"ok": True} and adopted == []
 
 

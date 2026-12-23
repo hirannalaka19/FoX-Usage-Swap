@@ -20,6 +20,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import antigravity_data  # noqa: E402
+import antigravity_live  # noqa: E402
 import antigravity_login  # noqa: E402
 import cswap_actions  # noqa: E402
 import cswap_data  # noqa: E402
@@ -53,6 +54,7 @@ def isolate_gemini_store(monkeypatch, tmp_path):
     monkeypatch.setattr(antigravity_login, "windows_store", _no_real_credentials)
     monkeypatch.setattr(antigravity_data, "open_antigravity", lambda: None)   # never start the real app
     monkeypatch.setattr(gemini_store, "antigravity_running", lambda: False)
+    monkeypatch.setattr(antigravity_live, "version", lambda: None)            # the installed one does not matter
 
 
 def _no_real_credentials():
